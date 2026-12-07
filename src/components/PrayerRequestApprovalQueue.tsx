@@ -196,11 +196,20 @@ export default function PrayerRequestApprovalQueue() {
                       Edit
                     </button>
                     <button
-                      onClick={() => handleApprove(item.id)}
+                      onClick={() => item.type === 'prayer' && !item.priority ? handleEdit(item) : handleApprove(item.id)}
                       className="inline-flex items-center px-2.5 py-1.5 border border-transparent text-xs font-medium rounded shadow-sm text-white bg-green-600 hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-500"
                     >
-                      <CheckIcon className="h-4 w-4 mr-1" />
-                      Approve
+                      {item.type === 'prayer' && !item.priority ? (
+                        <>
+                          <PencilIcon className="h-4 w-4 mr-1" />
+                          Choose Priority
+                        </>
+                      ) : (
+                        <>
+                          <CheckIcon className="h-4 w-4 mr-1" />
+                          Approve
+                        </>
+                      )}
                     </button>
                     <button
                       onClick={() => handleReject(item.id)}
