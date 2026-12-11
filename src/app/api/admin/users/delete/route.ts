@@ -1,26 +1,28 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminApp, getAdminDb } from '@/lib/firebase/admin';
 import { getAuth } from 'firebase-admin/auth';
+import { RequestAuthorizationError, requireAdministrator } from '@/lib/auth/requestAuthorization';
 
 export async function POST(request: NextRequest) {
   try {
+    const administrator = await requireAdministrator(request);
     const app = getAdminApp();
     const auth = getAuth(app);
     const adminDb = getAdminDb();
 
     const { uid } = await request.json();
 
-    if (!uid) {
+    if (typeof uid !== 'string' || !uid.trim() || uid.includes('/')) {
       return NextResponse.json(
         { error: 'User ID is required' },
         { status: 400 }
       );
     }
+    if (uid === administrator.uid) {
+      return NextResponse.json({ error: 'Use account settings to manage your own account.' }, { status: 400 });
+    }
 
-    // Delete from Firestore
-    await adminDb.collection('users').doc(uid).delete();
-
-    // Delete from Firebase Auth
+    // Preserve the deletion request on the profile if Auth fails, so staff can retry.
     try {
       await auth.deleteUser(uid);
     } catch (authError: any) {
@@ -30,12 +32,16 @@ export async function POST(request: NextRequest) {
         throw authError;
       }
     }
+    await adminDb.collection('users').doc(uid).delete();
 
     return NextResponse.json({ success: true });
-  } catch (error: any) {
+  } catch (error) {
+    if (error instanceof RequestAuthorizationError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
     console.error('Error deleting user:', error);
     return NextResponse.json(
-      { error: error.message || 'Failed to delete user' },
+      { error: 'Failed to delete user' },
       { status: 500 }
     );
   }

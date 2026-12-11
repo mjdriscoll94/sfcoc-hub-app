@@ -3,7 +3,6 @@
 import { useState } from 'react';
 import { usePrayerPraise, PrayerPraiseItem } from '@/hooks/usePrayerPraise';
 import { CheckIcon, XMarkIcon, PencilIcon } from '@heroicons/react/24/outline';
-import { sendUrgentPrayerRequestEmail, getEmailSubscribers } from '@/lib/email/emailService';
 import DataLoadError from '@/components/DataLoadError';
 
 interface EditingItem {
@@ -32,35 +31,11 @@ export default function PrayerRequestApprovalQueue() {
         throw new Error('Please select a priority before approving');
       }
 
-      // Update the item with priority
       await updatePrayerRequest(id, {
-        ...(editingItem?.id === id ? {
-          title: editingItem.title,
-          description: editingItem.description,
-        } : {}),
-        priority: priority as 'Urgent' | 'Batched',
-        isSent: priority === 'Urgent' // Set isSent to true for urgent items since they're sent immediately
+        ...(editingItem?.id === id ? { title: editingItem.title, description: editingItem.description } : {}),
+        priority,
+        approvalStatus: 'approved',
       });
-
-      // Approve the request
-      await updateApprovalStatus(id, 'approved');
-
-      // If it's an urgent prayer request, send email notification
-      if (item.type === 'prayer' && priority === 'Urgent' && !item.isAdminOnly) {
-        try {
-          const subscribers = await getEmailSubscribers();
-          await sendUrgentPrayerRequestEmail(subscribers, {
-            title: editingItem?.id === id ? editingItem.title : item.title,
-            description: editingItem?.id === id ? editingItem.description : item.description,
-            author: item.author,
-            isAnonymous: item.isAnonymous,
-            type: item.type
-          });
-        } catch (error) {
-          console.error('Failed to send urgent prayer request email:', error);
-          // Don't throw error here as the approval was successful
-        }
-      }
 
       setEditingItem(null);
     } catch (error) {

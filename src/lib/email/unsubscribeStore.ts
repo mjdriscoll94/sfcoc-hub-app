@@ -17,6 +17,7 @@ const EMAIL_SUBSCRIPTIONS_OFF = {
   newsletter: false,
   prayerRequests: false,
   praiseReports: false,
+  followedPrayerRequests: false,
 };
 
 type BatchOperation = (batch: WriteBatch) => void;

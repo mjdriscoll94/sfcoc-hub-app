@@ -1,4 +1,6 @@
 import { addDays, addWeeks, addMonths, addYears, endOfDay, startOfWeek } from 'date-fns';
+import { projectChurchTime, restoreChurchTime } from './churchTime';
+import { CHURCH_TIME_ZONE } from './mobileCalendar';
 import type { CalendarEvent, RecurrenceType } from '@/lib/firebase/models';
 
 /** Map Firestore document data (client or admin SDK) to CalendarEvent */
@@ -35,6 +37,7 @@ export function calendarEventFromFirestore(id: string, d: Record<string, unknown
     createdAt: (d.createdAt as { toDate?: () => Date })?.toDate?.(),
     createdBy: d.createdBy as string | undefined,
     recurrenceType: rt,
+    calendarTimeZone: d.calendarTimeZone === CHURCH_TIME_ZONE ? CHURCH_TIME_ZONE : undefined,
     recurrenceInterval: typeof interval === 'number' && interval > 0 ? interval : undefined,
     recurrenceUntil,
     hasRecurrence: (d.hasRecurrence as boolean | undefined) ?? rt !== 'none',
@@ -120,14 +123,9 @@ function nextOccurrenceSimple(from: Date, type: RecurrenceType, interval: number
   }
 }
 
-function advanceMonth(year: number, month: number): [number, number] {
-  let m = month + 1;
-  let y = year;
-  if (m > 11) {
-    m = 0;
-    y += 1;
-  }
-  return [y, m];
+function advanceMonth(year: number, month: number, interval: number): [number, number] {
+  const next = month + interval;
+  return [year + Math.floor(next / 12), next % 12];
 }
 
 function expandMonthlyNthWeekday(
@@ -139,6 +137,7 @@ function expandMonthlyNthWeekday(
 ): CalendarEvent[] {
   const nth = base.recurrenceNthOccurrence ?? 1;
   const weekday = base.recurrenceWeekday ?? 0;
+  const interval = Math.max(1, base.recurrenceInterval ?? 1);
   const timeSrc = base.startDate;
 
   const at = (year: number, month: number): Date | null => {
@@ -154,11 +153,11 @@ function expandMonthlyNthWeekday(
   for (let i = 0; i < MAX_ITERATIONS; i++) {
     const c = at(y, m);
     if (!c) {
-      [y, m] = advanceMonth(y, m);
+      [y, m] = advanceMonth(y, m, interval);
       continue;
     }
     if (c > seriesEnd) break;
-    if (c >= rangeStart && c <= rangeEnd) {
+    if (c >= base.startDate && c >= rangeStart && c <= rangeEnd) {
       const instStart = new Date(c);
       if (!isRecurrenceExceptionSkipped(base, instStart)) {
         const instEnd = new Date(instStart.getTime() + durationMs);
@@ -173,7 +172,7 @@ function expandMonthlyNthWeekday(
         });
       }
     }
-    [y, m] = advanceMonth(y, m);
+    [y, m] = advanceMonth(y, m, interval);
   }
 
   return out;
@@ -188,7 +187,7 @@ function expandWeeklyByWeekday(
   intervalWeeks: number,
   weekdays: number[]
 ): CalendarEvent[] {
-  const sorted = [...new Set(weekdays)]
+  const sorted = Array.from(new Set(weekdays))
     .filter((d) => d >= 0 && d <= 6)
     .sort((a, b) => a - b);
   if (sorted.length === 0) return [];
@@ -230,7 +229,7 @@ function expandWeeklyByWeekday(
  * Non-recurring: one instance if its start falls in range.
  * Recurring: virtual instances with id `${parentId}__YYYY-MM-DD` and parentEventId set.
  */
-export function expandEventToInstances(
+function expandLocalEventToInstances(
   base: CalendarEvent,
   rangeStart: Date,
   rangeEnd: Date
@@ -273,10 +272,18 @@ export function expandEventToInstances(
   }
 
   let cursor = new Date(base.startDate);
+  let index = 0;
+  function advance() {
+    index += 1;
+    if (base.calendarTimeZone === CHURCH_TIME_ZONE && (r === 'monthly' || r === 'yearly')) {
+      return nextOccurrenceSimple(base.startDate, r, index * interval);
+    }
+    return nextOccurrenceSimple(cursor, r!, interval);
+  }
   let iterations = 0;
 
   while (cursor < rangeStart && cursor <= seriesEnd && iterations < MAX_ITERATIONS) {
-    cursor = nextOccurrenceSimple(cursor, r, interval);
+    cursor = advance();
     iterations++;
   }
 
@@ -296,11 +303,30 @@ export function expandEventToInstances(
       endDate: instEnd,
     });
     }
-    cursor = nextOccurrenceSimple(cursor, r, interval);
+    cursor = advance();
     iterations++;
   }
 
   return out;
+}
+
+export function expandEventToInstances(base: CalendarEvent, rangeStart: Date, rangeEnd: Date): CalendarEvent[] {
+  if (base.calendarTimeZone !== CHURCH_TIME_ZONE || !base.recurrenceType || base.recurrenceType === 'none') {
+    return expandLocalEventToInstances(base, rangeStart, rangeEnd);
+  }
+  const projected = {
+    ...base,
+    startDate: projectChurchTime(base.startDate),
+    endDate: base.endDate ? projectChurchTime(base.endDate) : undefined,
+    recurrenceUntil: base.recurrenceUntil ? projectChurchTime(base.recurrenceUntil) : undefined,
+  };
+  return expandLocalEventToInstances(projected, projectChurchTime(rangeStart), projectChurchTime(rangeEnd))
+    .map(event => ({
+      ...event,
+      startDate: restoreChurchTime(event.startDate),
+      endDate: event.endDate ? restoreChurchTime(event.endDate) : undefined,
+      recurrenceUntil: base.recurrenceUntil,
+    }));
 }
 
 /** Dedupe by Firestore id, merge query results */
@@ -309,7 +335,7 @@ export function dedupeEventsById(events: CalendarEvent[]): CalendarEvent[] {
   for (const ev of events) {
     if (ev.id) map.set(ev.id, ev);
   }
-  return [...map.values()];
+  return Array.from(map.values());
 }
 
 export function expandAllEvents(

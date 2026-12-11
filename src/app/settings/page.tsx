@@ -1,5 +1,6 @@
 'use client';
 
+import { defaultEmailSubscriptions, readEmailSubscriptions } from '@/lib/utils/emailPreferences';
 import { useState, useEffect } from 'react';
 import { useAuth } from '@/lib/auth/AuthContext';
 import { auth } from '@/lib/firebase/config';
@@ -21,6 +22,7 @@ const SUBSCRIPTION_LABELS = {
   newsletter: 'Newsletter emails',
   prayerRequests: 'Prayer request notifications',
   praiseReports: 'Praise report notifications',
+  followedPrayerRequests: 'Followed Prayer Request updates',
 };
 
 function userHasEmailPassword(): boolean {
@@ -54,13 +56,7 @@ export default function SettingsPage() {
   const [successMessage, setSuccessMessage] = useState('');
   const [error, setError] = useState('');
   const router = useRouter();
-  const [localSubscriptions, setLocalSubscriptions] = useState({
-    announcements: true,
-    events: true,
-    newsletter: true,
-    prayerRequests: false,
-    praiseReports: false
-  });
+  const [localSubscriptions, setLocalSubscriptions] = useState(defaultEmailSubscriptions);
 
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -76,28 +72,7 @@ export default function SettingsPage() {
       return;
     }
 
-    if (userProfile?.emailSubscriptions) {
-      const subs = userProfile.emailSubscriptions;
-      setLocalSubscriptions({
-        announcements: subs.announcements ?? true,
-        events: subs.events ?? true,
-        newsletter: subs.newsletter ?? true,
-        prayerRequests: subs.prayerRequests ?? false,
-        praiseReports: subs.praiseReports ?? false
-      });
-      return;
-    }
-
-    // Fallback: load prayer/praise from localStorage only before profile has loaded
-    const storedPreferences = localStorage.getItem('notificationPreferences');
-    if (storedPreferences) {
-      const preferences = JSON.parse(storedPreferences);
-      setLocalSubscriptions(prev => ({
-        ...prev,
-        prayerRequests: preferences.prayerRequests ?? false,
-        praiseReports: preferences.praiseReports ?? false
-      }));
-    }
+    if (userProfile) setLocalSubscriptions(readEmailSubscriptions(userProfile));
   }, [userProfile, user, router]);
 
   const handleSubscriptionChange = async (type: keyof typeof localSubscriptions, value: boolean) => {
@@ -152,6 +127,7 @@ export default function SettingsPage() {
         newsletter: userProfile?.emailSubscriptions?.newsletter ?? current.newsletter,
         prayerRequests: userProfile?.emailSubscriptions?.prayerRequests ?? current.prayerRequests,
         praiseReports: userProfile?.emailSubscriptions?.praiseReports ?? current.praiseReports,
+        followedPrayerRequests: userProfile?.emailSubscriptions?.followedPrayerRequests ?? current.followedPrayerRequests,
       }));
     } finally {
       setIsSaving(false);
@@ -458,10 +434,10 @@ export default function SettingsPage() {
               <div className="flex items-center justify-between py-2">
                 <div className="flex-1">
                   <label htmlFor="newsletter" className="text-text font-medium block">
-                    Newsletter
+                    This Week at Church
                   </label>
                   <p className="text-text/70 text-sm mt-0.5">
-                    Receive our weekly church newsletter
+                    Receive the complete weekly church email when it’s available
                   </p>
                 </div>
                 <span className="ml-4 text-sm font-semibold text-text/70">{localSubscriptions.newsletter ? 'On' : 'Off'}</span>
@@ -484,6 +460,11 @@ export default function SettingsPage() {
                 </label>
               </div>
             </div>
+            <label className="flex min-h-12 items-center justify-between gap-4 py-3">
+              <span>Followed Prayer Request update emails</span>
+              <input type="checkbox" checked={localSubscriptions.followedPrayerRequests}
+                onChange={event => handleSubscriptionChange('followedPrayerRequests', event.target.checked)} disabled={isSaving} />
+            </label>
           </div>
 
             {/* Status Messages */}

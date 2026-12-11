@@ -1,5 +1,6 @@
 'use client';
 
+import { defaultEmailSubscriptions, readEmailSubscriptions } from '@/lib/utils/emailPreferences';
 import { createContext, useContext, useEffect, useState } from 'react';
 import {
   User,
@@ -102,11 +103,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           createdAt: new Date(),
           updatedAt: new Date(),
           role: 'user',
-          emailSubscriptions: {
-            announcements: false,
-            events: false,
-            newsletter: false,
-          },
+          emailSubscriptions: defaultEmailSubscriptions,
         };
         await setDoc(docRef, newProfile);
         setUserProfile(newProfile);
@@ -141,18 +138,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         unsubscribeProfile = onSnapshot(userRef, (snapshot) => {
           if (snapshot.exists()) {
             const data = snapshot.data();
-            const subs = data.emailSubscriptions ?? {};
             const updatedProfile = {
               ...data,
               createdAt: convertToDate(data.createdAt),
               updatedAt: convertToDate(data.updatedAt),
-              emailSubscriptions: {
-                announcements: subs.announcements ?? true,
-                events: subs.events ?? true,
-                newsletter: subs.newsletter ?? true,
-                prayerRequests: subs.prayerRequests ?? false,
-                praiseReports: subs.praiseReports ?? false
-              }
+              emailSubscriptions: readEmailSubscriptions(data)
             } as UserProfile;
             setUserProfile(updatedProfile);
           }
@@ -219,11 +209,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         createdAt: new Date(),
         updatedAt: new Date(),
         role: 'user',
-        emailSubscriptions: {
-          announcements: false,
-          events: false,
-          newsletter: false,
-        },
+        emailSubscriptions: defaultEmailSubscriptions,
       };
       
       await setDoc(doc(db, 'users', result.user.uid), profile);

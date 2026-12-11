@@ -7,6 +7,7 @@ import { useAuth } from '@/lib/auth/AuthContext';
 import Image from 'next/image';
 import { RequiredFieldIndicator, RequiredFieldsNote } from '@/components/forms/FieldRequirement';
 import { getSignInErrorMessage } from '@/lib/auth/signInError';
+import { CHURCH_COMMONS_ACCOUNT_DELETION_PATH, CHURCH_COMMONS_PRIVACY_PATH } from '@/lib/utils/churchCommonsPrivacy';
 
 export default function SignInPage() {
   useEffect(() => {
@@ -141,6 +142,10 @@ export default function SignInPage() {
             </Link>
           </div>
         </form>
+          <div className="flex flex-wrap justify-center gap-x-4 gap-y-2 text-sm">
+            <Link href={CHURCH_COMMONS_PRIVACY_PATH} className="font-medium text-primary underline">Privacy policy</Link>
+            <Link href={CHURCH_COMMONS_ACCOUNT_DELETION_PATH} className="font-medium text-primary underline">Request account deletion</Link>
+          </div>
         </div>
       </div>
     </div>

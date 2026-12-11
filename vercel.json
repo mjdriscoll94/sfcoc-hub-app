@@ -3,6 +3,30 @@
     {
       "path": "/api/cron/prayer-archive",
       "schedule": "0 14 * * *"
+    },
+    {
+      "path": "/api/cron/email-notifications?job=prayer&slot=summer",
+      "schedule": "0 23 * * *"
+    },
+    {
+      "path": "/api/cron/email-notifications?job=prayer&slot=winter",
+      "schedule": "0 0 * * *"
+    },
+    {
+      "path": "/api/cron/email-notifications?job=weekly&slot=summer",
+      "schedule": "0 14 * * 5"
+    },
+    {
+      "path": "/api/cron/email-notifications?job=weekly&slot=winter",
+      "schedule": "0 15 * * 5"
+    },
+    {
+      "path": "/api/cron/email-notifications?job=service&slot=summer",
+      "schedule": "45 14 * * *"
+    },
+    {
+      "path": "/api/cron/email-notifications?job=service&slot=winter",
+      "schedule": "45 15 * * *"
     }
   ]
 }

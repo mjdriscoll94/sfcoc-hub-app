@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { Timestamp } from 'firebase-admin/firestore';
 import { getAdminDb } from '@/lib/firebase/admin';
-import { sendPrayerArchiveNotice, sendPrayerArchiveWarning } from '@/lib/prayer/email';
+import { sendPrayerArchiveWarning } from '@/lib/prayer/email';
 import { toMillis } from '@/lib/prayer/server';
 import { prayerArchiveAction } from '@/lib/prayer/archival';
 
@@ -35,11 +35,6 @@ export async function GET(request: Request) {
           archivedReason: 'automatic',
         });
         archived += 1;
-        await sendPrayerArchiveNotice({
-          db,
-          requestTitle: String(data.title ?? 'Prayer request'),
-          followerIds: Array.isArray(data.followerIds) ? data.followerIds : [],
-        });
         continue;
       }
 

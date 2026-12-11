@@ -52,7 +52,7 @@ function isAllowedUpload(entry: File | Blob): boolean {
   return true;
 }
 
-function isFormUpload(entry: FormDataEntryValue): entry is File | Blob {
+function isFormUpload(entry: FormDataEntryValue): entry is File {
   return entry instanceof Blob && entry.size > 0;
 }
 

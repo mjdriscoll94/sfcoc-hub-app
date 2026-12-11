@@ -1,5 +1,8 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // Use one copy of the Google SDKs for the federated client and Firebase
+  // Admin data types such as Timestamp and FieldValue.
+  serverExternalPackages: ['@google-cloud/firestore', 'google-auth-library'],
   // Do not put AWS keys or SES secrets here — they would be exposed to the client bundle.
   // Server code (API routes, server actions) reads `process.env` from the host (e.g. Vercel) at runtime.
   env: {
@@ -26,4 +29,4 @@ const nextConfig = {
   }
 };
 
-module.exports = nextConfig; 
+module.exports = nextConfig;

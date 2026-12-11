@@ -1,0 +1,37 @@
+{
+  "expo": {
+    "name": "The Church Commons",
+    "slug": "sioux-falls-hub",
+    "version": "0.1.0",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "userInterfaceStyle": "automatic",
+    "plugins": [
+      "expo-notifications",
+      "expo-font",
+      "expo-sharing",
+      "expo-web-browser"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "e1b3f30f-60d3-47fc-b375-6e804bfd3150"
+      }
+    },
+    "owner": "mdriscoll94",
+    "ios": {
+      "bundleIdentifier": "org.siouxfallschurchofchrist.hub",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "icon": "./assets/app-icon.png",
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/android-adaptive-foreground.png",
+        "backgroundColor": "#FFFFFF"
+      }
+    }
+  }
+}

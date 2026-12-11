@@ -37,3 +37,8 @@ describe('member broadcast email controls', () => {
     expect(html).toContain('Essential account and security messages');
   });
 });
+
+it('puts an inbox-safe preview ahead of the full message', () => {
+  const html = wrapMemberEmailHtml('A request with detailed information', { preheader: 'New updates from your church' });
+  expect(html.indexOf('New updates from your church')).toBeLessThan(html.indexOf('A request with detailed information'));
+});

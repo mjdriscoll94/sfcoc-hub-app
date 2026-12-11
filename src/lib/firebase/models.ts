@@ -93,6 +93,8 @@ export interface CalendarEvent {
   categoryColor?: string;
   createdAt?: Date;
   createdBy?: string;
+  /** Repeating events with a fixed church-local wall clock. */
+  calendarTimeZone?: 'America/Chicago';
   /** Stored on Firestore doc when event repeats */
   recurrenceType?: RecurrenceType;
   /** Interval for daily/weekly/monthly/yearly repeats. e.g. 2 = every 2 weeks */

@@ -53,7 +53,7 @@ export default function AdminEmailListsPage() {
       if (!user) return;
       const token = await user.getIdToken();
       const [listsResponse, unsubscribedResponse] = await Promise.all([
-        fetch('/api/admin/email-lists'),
+        fetch('/api/admin/email-lists', { headers: { Authorization: `Bearer ${token}` } }),
         fetch('/api/admin/email-unsubscribes', {
           headers: { Authorization: `Bearer ${token}` },
         }),
@@ -100,7 +100,10 @@ export default function AdminEmailListsPage() {
     setImportDuplicatesRemoved(0);
     setSaveSummary(null);
     try {
-      const res = await fetch(`/api/admin/email-lists/${id}`);
+      if (!user) throw new Error('Sign in again to view email lists.');
+      const res = await fetch(`/api/admin/email-lists/${id}`, {
+        headers: { Authorization: `Bearer ${await user.getIdToken()}` },
+      });
       if (!res.ok) throw new Error('Failed to load list');
       const data = await res.json();
       setFormName(data.name || '');
@@ -178,11 +181,13 @@ export default function AdminEmailListsPage() {
         setSaving(false);
         return;
       }
+      if (!user) throw new Error('Sign in again to save email lists.');
+      const token = await user.getIdToken();
       let responseData: { duplicatesRemoved?: number; suppressedRemoved?: number };
       if (editingId) {
         const res = await fetch(`/api/admin/email-lists/${editingId}`, {
           method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
           body: JSON.stringify({ name: formName.trim(), emails: analysis.entries }),
         });
         if (!res.ok) throw new Error((await res.json()).error || 'Failed to update');
@@ -190,7 +195,7 @@ export default function AdminEmailListsPage() {
       } else {
         const res = await fetch('/api/admin/email-lists', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
           body: JSON.stringify({ name: formName.trim(), emails: analysis.entries }),
         });
         if (!res.ok) throw new Error((await res.json()).error || 'Failed to create');
@@ -216,7 +221,10 @@ export default function AdminEmailListsPage() {
 
   const handleDelete = async (id: string) => {
     try {
-      const res = await fetch(`/api/admin/email-lists/${id}`, { method: 'DELETE' });
+      if (!user) throw new Error('Sign in again to manage email lists.');
+      const res = await fetch(`/api/admin/email-lists/${id}`, {
+        method: 'DELETE', headers: { Authorization: `Bearer ${await user.getIdToken()}` },
+      });
       if (!res.ok) throw new Error('Failed to delete');
       setDeleteConfirm(null);
       await fetchLists();

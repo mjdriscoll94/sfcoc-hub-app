@@ -71,7 +71,7 @@ function getReplyToAddresses(override?: string | string[]): string[] | undefined
  * (Reply-All cannot reach the whole list). Optional Reply-To from `EMAIL_REPLY_TO` or `replyTo`.
  */
 export async function sendMailViaSES(options: SendMailOptions): Promise<{ messageId: string }> {
-  const toAddresses = [...new Set(Array.isArray(options.to) ? options.to : [options.to])];
+  const toAddresses = Array.from(new Set(Array.isArray(options.to) ? options.to : [options.to]));
   if (toAddresses.length === 0) {
     throw new Error('At least one recipient is required');
   }

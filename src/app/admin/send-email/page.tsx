@@ -19,7 +19,7 @@ type EmailListSummary = { id: string; name: string; emailCount: number };
 type RecipientSelection = 'all' | 'announcements' | 'events' | 'newsletter' | `list:${string}`;
 
 export default function AdminSendEmailPage() {
-  const { userProfile } = useAuth();
+  const { user, userProfile } = useAuth();
   const router = useRouter();
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
@@ -48,7 +48,8 @@ export default function AdminSendEmailPage() {
   useEffect(() => {
     const load = async () => {
       try {
-        const res = await fetch('/api/admin/email-lists');
+        if (!user) return;
+        const res = await fetch('/api/admin/email-lists', { headers: { Authorization: `Bearer ${await user.getIdToken()}` } });
         if (res.ok) {
           const data = await res.json();
           setEmailLists(data);
@@ -57,8 +58,9 @@ export default function AdminSendEmailPage() {
         // ignore
       }
     };
-    load();
-  }, []);
+    if (canAccessAdmin) void load();
+    else setEmailLists([]);
+  }, [canAccessAdmin, user]);
 
   if (userProfile && !canAccessAdmin) {
     router.push('/');
@@ -125,8 +127,10 @@ export default function AdminSendEmailPage() {
       if (isSavedList && listId) formData.append('listId', listId);
       attachments.forEach((file) => formData.append('attachments', file));
 
+      if (!user) throw new Error('Sign in again to send email.');
       const res = await fetch('/api/admin/send-email', {
         method: 'POST',
+        headers: { Authorization: `Bearer ${await user.getIdToken()}` },
         body: formData,
       });
       const data = await res.json();
@@ -156,9 +160,10 @@ export default function AdminSendEmailPage() {
     }
     setTestSending(true);
     try {
+      if (!user) throw new Error('Sign in again to send email.');
       const res = await fetch('/api/admin/send-test-email', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await user.getIdToken()}` },
         body: JSON.stringify({ to: addr }),
       });
       const data = await res.json();
@@ -184,6 +189,7 @@ export default function AdminSendEmailPage() {
       <div className="flex flex-wrap items-center justify-between gap-4 mb-8">
         <div>
           <h1 className="text-2xl font-bold text-charcoal mb-2">Send Email to Members</h1>
+          {userProfile?.isAdmin || userProfile?.role === 'admin' ? <Link href="/admin/send-email/weekly" className="text-primary underline">This Week at Church preview</Link> : null}
           <p className="text-text-light">
             Send an email to approved members, subscription groups, or a saved email list.
           </p>

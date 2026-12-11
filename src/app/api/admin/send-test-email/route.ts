@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server';
+import { RequestAuthorizationError } from '@/lib/auth/requestAuthorization';
+import { requireStaff } from '@/lib/staff/server';
 import { transporter, getEmailFromAnnouncements } from '@/lib/email/config';
 import { wrapMemberEmailHtml } from '@/lib/email/memberEmailTemplate';
 
@@ -16,6 +18,7 @@ If you did not trigger this test from the admin Send Email page, you can ignore 
 
 export async function POST(request: Request) {
   try {
+    await requireStaff(request, 'canSendEmail');
     const body = await request.json();
     const { to } = body as { to?: string };
 
@@ -42,6 +45,9 @@ export async function POST(request: Request) {
       messageId: result.messageId,
     });
   } catch (error) {
+    if (error instanceof RequestAuthorizationError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
     console.error('Admin send-test-email error:', error);
     const err = error instanceof Error ? error : new Error(String(error));
     return NextResponse.json(
