@@ -2,7 +2,7 @@ import { after, NextResponse } from 'next/server';
 import { Timestamp } from 'firebase-admin/firestore';
 import { getAdminDb } from '@/lib/firebase/admin';
 import { RequestAuthorizationError, requireApprovedMember } from '@/lib/auth/requestAuthorization';
-import { sendPrayerArchiveNotice } from '@/lib/prayer/email';
+import { sendUrgentPrayerApprovalEmail } from '@/lib/prayer/email';
 import {
   errorStatus,
   isAdministrator,
@@ -47,22 +47,9 @@ export async function PATCH(request: Request, { params }: RouteContext) {
         archivedAt: Timestamp.now(),
         archivedReason: 'manual',
       });
-      if (!restoring) {
-        after(async () => {
-          try {
-            await sendPrayerArchiveNotice({
-              db,
-              requestTitle: String(current.title ?? 'Prayer request'),
-              followerIds: Array.isArray(current.followerIds) ? current.followerIds : [],
-            });
-          } catch (error) {
-            console.error(`Prayer archive notification failed for ${id}:`, error);
-          }
-        });
-      }
     } else {
       if (!admin) throw new PrayerRequestError('Administrator access is required.', 403);
-      const updates: Record<string, unknown> = {};
+      const updates: Record<string, string | boolean | Timestamp | null> = {};
       if (body.title !== undefined) updates.title = requiredText(body.title, 'Title', 160);
       if (body.description !== undefined) updates.description = requiredText(body.description, 'Description', 4000);
       if (body.priority === 'Urgent' || body.priority === 'Batched' || body.priority === null) updates.priority = body.priority;
@@ -75,20 +62,22 @@ export async function PATCH(request: Request, { params }: RouteContext) {
         updates.archivedAt = body.status === 'archived' ? Timestamp.now() : null;
         updates.archivedReason = body.status === 'archived' ? 'manual' : null;
       }
-      await document.ref.update(updates);
-      if (body.status === 'archived' && current.status !== 'archived') {
-        after(async () => {
-          try {
-            await sendPrayerArchiveNotice({
-              db,
-              requestTitle: String(current.title ?? 'Prayer request'),
-              followerIds: Array.isArray(current.followerIds) ? current.followerIds : [],
-            });
-          } catch (error) {
-            console.error(`Prayer archive notification failed for ${id}:`, error);
-          }
-        });
-      }
+      const urgent = await db.runTransaction(async transaction => {
+        const latest = (await transaction.get(document.ref)).data();
+        if (!latest) throw new PrayerRequestError('Prayer request not found.', 404);
+        const approving = latest.approvalStatus !== 'approved' && updates.approvalStatus === 'approved';
+        const sendNow = approving && (updates.priority ?? latest.priority) === 'Urgent'
+          && latest.type === 'prayer' && latest.isAdminOnly !== true;
+        if (approving) {
+          updates.approvedAt = Timestamp.now();
+          updates.priority = sendNow ? 'Urgent' : 'Batched';
+          updates.isSent = sendNow;
+        }
+        if (Object.keys(updates).length) transaction.update(document.ref, updates);
+        return sendNow ? { ...latest, ...updates } : null;
+      });
+      if (urgent) after(() => sendUrgentPrayerApprovalEmail(db, id, String(urgent.title), String(urgent.description))
+        .catch(() => console.error('Urgent Prayer Request email failed.')));
     }
 
     const updated = await document.ref.get();

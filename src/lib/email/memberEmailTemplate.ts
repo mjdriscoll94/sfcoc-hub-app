@@ -6,6 +6,7 @@ const BASE_URL =
 
 interface MemberEmailOptions {
   unsubscribeUrl?: string;
+  preheader?: string;
 }
 
 /** Same wrapper as admin broadcast emails: logo, body, and member email controls. */
@@ -19,6 +20,7 @@ function wrapMemberEmailContent(content: string, options: MemberEmailOptions = {
       `
     : '';
   return `
+    ${options.preheader ? `<span style="display:none;max-height:0;max-width:0;overflow:hidden;opacity:0">${options.preheader.replace(/[<>&]/g, '')}${'&#847;&nbsp;'.repeat(56)}</span>` : ''}
     <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
       <div style="text-align: center; margin-bottom: 20px;">
         <img src="${LOGO_URL}" alt="SFCOC Logo" style="width: 120px; height: auto;" />

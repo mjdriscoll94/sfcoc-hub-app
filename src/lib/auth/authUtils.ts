@@ -2,38 +2,15 @@ import { doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
 import { User, UserProfile } from '@/types';
 import { sendWelcomeEmail } from '@/lib/email/emailService';
 import { db } from '@/lib/firebase/config';
+import { defaultEmailSubscriptions, readEmailSubscriptions } from '@/lib/utils/emailPreferences';
 import { convertToDate } from '@/lib/utils/dateUtils';
-
-const DEFAULT_EMAIL_SUBSCRIPTIONS = {
-  announcements: true,
-  events: true,
-  newsletter: true
-};
 
 // Function to ensure user profile has all required fields
 async function ensureUserProfileFields(uid: string, data: Partial<UserProfile>): Promise<UserProfile> {
   const updates: Partial<UserProfile> = {};
   let needsUpdate = false;
 
-  // Check if emailSubscriptions exists and has all required fields
-  if (!data.emailSubscriptions || typeof data.emailSubscriptions !== 'object') {
-    updates.emailSubscriptions = DEFAULT_EMAIL_SUBSCRIPTIONS;
-    needsUpdate = true;
-  } else {
-    const currentSubs = data.emailSubscriptions as Record<string, boolean>;
-    if (typeof currentSubs.announcements !== 'boolean' ||
-        typeof currentSubs.events !== 'boolean' ||
-        typeof currentSubs.newsletter !== 'boolean') {
-      updates.emailSubscriptions = {
-        ...currentSubs,
-        announcements: currentSubs.announcements ?? true,
-        events: currentSubs.events ?? true,
-        newsletter: currentSubs.newsletter ?? true
-      };
-      needsUpdate = true;
-    }
-  }
-
+  const subscriptions = readEmailSubscriptions(data);
   // Ensure dates exist
   if (!data.createdAt) {
     updates.createdAt = new Date();
@@ -51,6 +28,7 @@ async function ensureUserProfileFields(uid: string, data: Partial<UserProfile>):
   return {
     ...data,
     ...updates,
+    emailSubscriptions: subscriptions,
     createdAt: convertToDate(updates.createdAt || data.createdAt),
     updatedAt: convertToDate(updates.updatedAt || data.updatedAt),
     photoURL: data.photoURL || null
@@ -59,6 +37,7 @@ async function ensureUserProfileFields(uid: string, data: Partial<UserProfile>):
 
   return {
     ...data,
+    emailSubscriptions: subscriptions,
     createdAt: convertToDate(data.createdAt),
     updatedAt: convertToDate(data.updatedAt),
     photoURL: data.photoURL || null
@@ -79,10 +58,10 @@ export const createUserProfile = async (user: User, additionalData?: Partial<Use
       uid: user.uid,
       email,
       displayName,
-      photoURL,
+      ...(photoURL !== null && { photoURL }),
       createdAt: now,
       updatedAt: now,
-      emailSubscriptions: DEFAULT_EMAIL_SUBSCRIPTIONS,
+      emailSubscriptions: defaultEmailSubscriptions,
       role: 'user',
       isAdmin: false,
       notificationsEnabled: false,

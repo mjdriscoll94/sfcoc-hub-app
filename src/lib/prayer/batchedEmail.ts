@@ -1,76 +1,62 @@
 import 'server-only';
-import { Timestamp } from 'firebase-admin/firestore';
-import { transporter, getEmailFromAnnouncements } from '@/lib/email/config';
-import { appendUnsubscribeFooter, createUnsubscribeUrl, unsubscribeHeaders } from '@/lib/email/broadcastEmail';
-import { filterSuppressedEmailAddresses } from '@/lib/email/unsubscribeStore';
+import { FieldValue, Timestamp } from 'firebase-admin/firestore';
+import { chicagoInstant } from '@/lib/calendar/churchTime';
+import { churchDateKey, shiftCalendarDay } from '@/lib/calendar/mobileCalendar';
 import { getAdminDb } from '@/lib/firebase/admin';
+import { memberEmailOrigin, sendOptionalEmail } from '@/lib/email/scheduledDelivery';
+import { readEmailSubscriptions } from '@/lib/utils/emailPreferences';
 
-function escapeHtml(value: unknown): string {
-  return String(value ?? '')
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#039;');
-}
+const subject = 'Prayer and praise from your church';
+const escape = (value: unknown) => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;')
+  .replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 
-export async function sendBatchedPrayerPraiseEmailServer() {
+export async function sendBatchedPrayerPraiseEmailServer(now = new Date()) {
   const db = getAdminDb();
-  const cutoff = Date.now() - (2 * 60 * 60 * 1000);
+  const day = churchDateKey(now.getTime());
+  const start = chicagoInstant(shiftCalendarDay(day, -1), '18:00').getTime();
+  const end = chicagoInstant(day, '18:00').getTime();
   const [postsSnapshot, usersSnapshot] = await Promise.all([
     db.collection('prayerPraise').where('status', '==', 'active').get(),
     db.collection('users').where('approvalStatus', '==', 'approved').get(),
   ]);
-
-  const posts = postsSnapshot.docs.filter((document) => {
+  const posts = postsSnapshot.docs.filter(document => {
     const data = document.data();
-    const createdAt = data.dateCreated instanceof Timestamp ? data.dateCreated.toMillis() : 0;
-    return data.approvalStatus === 'approved'
-      && data.priority === 'Batched'
-      && data.isSent !== true
-      && data.isAdminOnly !== true
-      && createdAt <= cutoff;
+    const timestamp = data.approvedAt ?? data.dateCreated;
+    const approved = timestamp instanceof Timestamp ? timestamp.toMillis() : 0;
+    return data.approvalStatus === 'approved' && data.priority !== 'Urgent' && data.isAdminOnly !== true
+      && data.isSent !== true && approved >= start && approved < end && ['prayer', 'praise'].includes(data.type);
   });
+  if (!posts.length) return { sent: 0, failed: 0 };
 
-  const sendGroup = async (type: 'prayer' | 'praise') => {
-    const matching = posts.filter((document) => document.data().type === type);
-    if (matching.length === 0) return 0;
-    const preference = type === 'prayer' ? 'prayerRequests' : 'praiseReports';
-    const candidateEmails = usersSnapshot.docs.flatMap((document) => {
-      const data = document.data();
-      return data.emailSubscriptions?.[preference] === true && typeof data.email === 'string' ? [data.email] : [];
+  let sent = 0;
+  let failed = 0;
+  for (const user of usersSnapshot.docs) {
+    const profile = user.data();
+    if (profile.disabled === true || typeof profile.email !== 'string') continue;
+    const preferences = readEmailSubscriptions(profile);
+    const selected = posts.filter(item => item.get('type') === 'prayer' ? preferences.prayerRequests : preferences.praiseReports);
+    if (!selected.length) continue;
+    const sections = ['prayer', 'praise'].flatMap(type => {
+      const entries = selected.filter(item => item.get('type') === type);
+      return entries.length ? [
+        '<h2>' + (type === 'prayer' ? 'Prayer Requests' : 'Praise Reports') + '</h2>',
+        ...entries.map(item => '<h3>' + escape(item.get('title')) + '</h3><p>'
+          + escape(item.get('description')).replaceAll('\n', '<br>') + '</p><p>'
+          + escape(item.get('isAnonymous') ? 'Anonymous' : item.get('author.name')) + '</p>'),
+      ] : [];
     });
-    const { emails } = await filterSuppressedEmailAddresses(db, candidateEmails);
-    if (emails.length === 0) return 0;
-
-    const heading = type === 'prayer' ? 'New Prayer Requests' : 'New Praise Reports';
-    const cards = matching.map((document) => {
-      const data = document.data();
-      return `<div style="margin-bottom:20px;padding:15px;border:1px solid #eee;border-radius:8px">
-        <h2 style="color:#333;margin-top:0">${escapeHtml(data.title)}</h2>
-        <p>${escapeHtml(data.description)}</p>
-        <p style="font-style:italic;color:#888">${type === 'prayer' ? 'Requested' : 'Shared'} by: ${data.isAnonymous === true ? 'Anonymous' : escapeHtml(data.author?.name)}</p>
-      </div>`;
-    }).join('');
-    const content = `<div style="font-family:Arial,sans-serif;max-width:600px;margin:auto"><h1>${heading}</h1>${cards}</div>`;
-
-    for (const email of emails) {
-      const unsubscribeUrl = createUnsubscribeUrl(email);
-      await transporter.sendMail({
-        from: getEmailFromAnnouncements(),
-        to: email,
-        subject: heading,
-        html: appendUnsubscribeFooter(content, unsubscribeUrl),
-        headers: unsubscribeHeaders(unsubscribeUrl),
-      });
+    try {
+      const content = sections.join('') + '<p><a href="' + escape(memberEmailOrigin()) + '/prayer-board">Open the Prayer Board</a></p>';
+      if (await sendOptionalEmail(db, 'prayer-digest-' + day, profile.email, subject,
+        content, 'New Prayer Board posts from your church.', true)) sent += 1;
+    } catch {
+      failed += 1;
     }
-
+  }
+  for (let index = 0; index < posts.length; index += 400) {
     const batch = db.batch();
-    matching.forEach((document) => batch.update(document.ref, { isSent: true }));
+    posts.slice(index, index + 400).forEach(item => batch.update(item.ref, { isSent: true, digestAt: FieldValue.serverTimestamp() }));
     await batch.commit();
-    return matching.length;
-  };
-
-  const [prayerRequests, praiseReports] = await Promise.all([sendGroup('prayer'), sendGroup('praise')]);
-  return { prayerRequests, praiseReports };
+  }
+  return { sent, failed };
 }

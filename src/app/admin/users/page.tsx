@@ -25,7 +25,7 @@ export default function UserManagement() {
   const [error, setError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
-  const { userProfile, loading: authLoading } = useAuth();
+  const { user, userProfile, loading: authLoading } = useAuth();
   const router = useRouter();
   const [selectedUser, setSelectedUser] = useState<UserProfile | null>(null);
   const [isConfirmationOpen, setIsConfirmationOpen] = useState(false);
@@ -73,8 +73,12 @@ export default function UserManagement() {
             displayName: data.displayName || null,
             isAdmin: data.isAdmin || false,
             createdAt: createdAtDate,
+            updatedAt: data.updatedAt?.toDate?.() ?? createdAtDate,
+            notificationsEnabled: data.notificationsEnabled === true,
+            emailSubscriptions: data.emailSubscriptions ?? { announcements: false, events: false, newsletter: false },
             approvalStatus: data.approvalStatus || 'approved',
             disabled: data.disabled || false,
+            accountDeletionRequestedAt: data.accountDeletionRequestedAt?.toDate?.(),
             customClaims: data.customClaims,
             role: data.role || 'user'
           };
@@ -291,13 +295,15 @@ export default function UserManagement() {
   };
 
   const handleSecondDeleteConfirm = async () => {
-    if (!userToDelete) return;
+    if (!userToDelete || !user) return;
 
     try {
+      const token = await user.getIdToken();
       const response = await fetch('/api/admin/users/delete', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({ uid: userToDelete.uid }),
       });
@@ -383,6 +389,7 @@ export default function UserManagement() {
                         <div className="ml-4">
                           <div className="text-sm font-medium text-charcoal">
                             {user.displayName || 'No display name'}
+                            {user.accountDeletionRequestedAt ? <span className="ml-2 text-sm font-medium text-red-700">Deletion requested</span> : null}
                           </div>
                           <div className="text-sm text-gray-500">
                             Created: {user.createdAt.toLocaleDateString()}
@@ -460,6 +467,7 @@ export default function UserManagement() {
                       <div>
                         <div className="text-sm font-medium text-charcoal">
                           {user.displayName || 'No display name'}
+                          {user.accountDeletionRequestedAt ? <span className="ml-2 text-xs font-medium text-red-700">Deletion requested</span> : null}
                         </div>
                         <div className="text-xs text-gray-500">
                           {user.email}
@@ -548,7 +556,7 @@ export default function UserManagement() {
         onClose={handleDeleteCancel}
         onConfirm={handleSecondDeleteConfirm}
         title="Delete User - Final Confirmation"
-        message={userToDelete ? `This is your final confirmation. Are you absolutely sure you want to permanently delete ${userToDelete.displayName || userToDelete.email || 'this user'}? This action cannot be undone and will delete all user data.` : ''}
+        message={userToDelete ? `Permanently delete the sign-in account and profile for ${userToDelete.displayName || userToDelete.email || 'this user'}? Review separately stored records before completing an account deletion request.` : ''}
         confirmText="Yes, Permanently Delete"
         cancelText="Cancel"
       />

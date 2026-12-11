@@ -33,3 +33,11 @@ _Avoid_: Expired request, deleted request
 **Prayer Request Export**:
 An administrator-created, compact record of approved current and archived Prayer Requests and their Prayer Request Updates.
 _Avoid_: Backup, prayer report
+
+## Church Email
+
+**This Week at Church**:
+A weekly email that gathers routine church announcements, upcoming events, and links to the week's resources.
+
+**Prayer and Praise Digest**:
+One email containing newly approved Prayer Board posts in the categories the recipient subscribes to. It includes the posts in the email body.

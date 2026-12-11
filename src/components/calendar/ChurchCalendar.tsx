@@ -1307,7 +1307,7 @@ function AddEventForm({
         const current = new Set<string>(prev.recurrenceByWeekday ?? []);
         if (checked) current.add(value);
         else current.delete(value);
-        const next = [...current].sort((a, b) => Number(a) - Number(b));
+        const next = Array.from(current).sort((a, b) => Number(a) - Number(b));
         return { ...prev, recurrenceByWeekday: next };
       });
       return;
@@ -1398,7 +1398,7 @@ function AddEventForm({
         }
       }
       const category = categories.find((c) => c.id === form.categoryId);
-      const eventData: Record<string, unknown> = {
+      const eventData: Record<string, string | number | boolean | number[] | Timestamp | null> = {
         title: form.title.trim(),
         description: form.description.trim() || null,
         location: form.location.trim() || null,
@@ -1434,10 +1434,10 @@ function AddEventForm({
         eventData.recurrenceWeekday = null;
       }
       if (!isEdit) eventData.createdAt = Timestamp.now();
-      if (category) {
+      if (category?.id) {
         eventData.categoryId = category.id;
         eventData.categoryName = category.name;
-        eventData.categoryColor = category.color;
+        eventData.categoryColor = category.color ?? null;
       } else {
         eventData.categoryId = null;
         eventData.categoryName = null;

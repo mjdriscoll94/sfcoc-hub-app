@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import { useAuth } from '@/lib/auth/AuthContext';
 import { getRoleCapabilities } from '@/types/roles';
+import { CHURCH_COMMONS_ACCOUNT_DELETION_PATH, CHURCH_COMMONS_PRIVACY_PATH } from '@/lib/utils/churchCommonsPrivacy';
 
 const protectedPaths = [
   '/prayer-board',
@@ -45,6 +46,10 @@ export default function RouteGuard({ children }: { children: React.ReactNode }) 
       }
     }
   }, [loading, user, userProfile, pathname, router, canAccessAdmin, canAccessLeadership]);
+
+  if (pathname === CHURCH_COMMONS_PRIVACY_PATH || pathname === CHURCH_COMMONS_ACCOUNT_DELETION_PATH) {
+    return <>{children}</>;
+  }
 
   if (loading) {
     return (

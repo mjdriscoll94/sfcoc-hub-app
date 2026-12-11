@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { useAuth } from '@/lib/auth/AuthContext';
 import { ServiceRole, SERVICE_ROLES, ServiceAssignment, type ServiceRoleParticipant } from '@/types/serviceRoles';
 import { db } from '@/lib/firebase/config';
-import { collection, query, getDocs, addDoc, Timestamp, where, deleteDoc, doc } from 'firebase/firestore';
+import { collection, query, getDocs, addDoc, Timestamp, where } from 'firebase/firestore';
 import { CheckCircle, XCircle, Clock, ChevronDown, ChevronRight, UserPlus } from 'lucide-react';
 import { format, nextSunday, addWeeks } from 'date-fns';
 import { ROLE_PERMISSIONS } from '@/types/roles';
@@ -199,57 +199,20 @@ export default function ServiceRolesPage() {
       const week = weeks[weekIndex];
       if (!week) return;
 
-      // Delete all existing assignments for this week
-      await Promise.all(
-        week.assignments.map(assignment => 
-          deleteDoc(doc(db, 'serviceAssignments', assignment.id))
-        )
-      );
-
-      // Create new assignments for all non-null pending assignments
-      const newAssignments = await Promise.all(
-        Object.entries(week.pendingAssignments).map(async ([role, userId]) => {
-          if (!userId) return null;
-
-          const newAssignment = {
-            date: Timestamp.fromDate(week.date),
-            role: role as ServiceRole,
-            userId,
-            status: 'awaiting_confirmation',
-            assignedBy: user.uid,
-            assignedAt: Timestamp.fromDate(new Date()),
-          };
-
-          const docRef = await addDoc(collection(db, 'serviceAssignments'), newAssignment);
-          
-          // Send email notification to the assigned user
-          try {
-            await fetch('/api/service-roles/send-assignment-email', {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-              },
-              body: JSON.stringify({
-                assignmentId: docRef.id,
-                userId,
-                role,
-                date: week.date.toISOString(),
-              }),
-            });
-            console.log(`Email sent for assignment: ${role} to user ${userId}`);
-          } catch (emailError) {
-            console.error('Failed to send assignment email:', emailError);
-            // Don't fail the whole operation if email fails
-          }
-          
-          return {
-            ...newAssignment,
-            id: docRef.id,
-            date: week.date,
-            assignedAt: new Date()
-          } as ServiceAssignment;
-        })
-      );
+      const response = await fetch('/api/service-roles/assignments', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${await user.getIdToken()}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ day: format(week.date, 'yyyy-MM-dd'),
+          previous: week.assignments.map(assignment => assignment.id), assignments: week.pendingAssignments }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Failed to save assignments');
+      const newAssignments: ServiceAssignment[] = result.assignments.map((assignment: Omit<ServiceAssignment, 'assignedAt' | 'date' | 'respondedAt'> & {
+        assignedAt?: number; respondedAt?: number;
+      }) => ({
+        ...assignment, date: week.date, assignedAt: new Date(assignment.assignedAt ?? Date.now()),
+        respondedAt: assignment.respondedAt ? new Date(assignment.respondedAt) : undefined,
+      }));
 
       // Update local state
       setWeeks(prevWeeks =>
@@ -257,7 +220,7 @@ export default function ServiceRolesPage() {
           index === weekIndex
             ? {
                 ...w,
-                assignments: newAssignments.filter((a): a is ServiceAssignment => a !== null),
+                assignments: newAssignments,
                 isEditing: false
               }
             : w
@@ -266,7 +229,7 @@ export default function ServiceRolesPage() {
       setSuccessMessage(`Assignments for ${format(week.date, 'MMMM d, yyyy')} were saved.`);
     } catch (error) {
       console.error('Failed to save assignments:', error);
-      setError('Failed to save assignments');
+      setError(error instanceof Error ? error.message : 'Failed to save assignments');
     } finally {
       setLoading(false);
     }

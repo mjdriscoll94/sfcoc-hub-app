@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { churchTime } from '@/lib/calendar/churchTime';
 import { sendBatchedPrayerPraiseEmailServer } from '@/lib/prayer/batchedEmail';
 
 export async function POST(request: Request) {
@@ -9,8 +10,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    await sendBatchedPrayerPraiseEmailServer();
-    return NextResponse.json({ success: true });
+    const now = new Date();
+    if (!churchTime(now).startsWith('18:')) return NextResponse.json({ skipped: true });
+    return NextResponse.json({ success: true, ...await sendBatchedPrayerPraiseEmailServer(now) });
   } catch (error) {
     console.error('Error in batched email API route:', error);
     return NextResponse.json(

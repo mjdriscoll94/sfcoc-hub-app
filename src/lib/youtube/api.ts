@@ -25,14 +25,17 @@ async function fetchWithErrorHandling(url: string) {
   return response.json();
 }
 
-export async function fetchSermons(): Promise<YouTubeVideo[]> {
+export async function fetchSermons(
+  apiKey = YOUTUBE_API_KEY,
+  channelId = CHANNEL_ID,
+): Promise<YouTubeVideo[]> {
   try {
-    if (!YOUTUBE_API_KEY || !CHANNEL_ID) {
+    if (!apiKey || !channelId) {
       throw new Error('YouTube API key or Channel ID is not configured');
     }
 
     // First try to get videos directly from search endpoint
-    const searchUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&channelId=${CHANNEL_ID}&maxResults=${MAX_RESULTS}&order=date&type=video&key=${YOUTUBE_API_KEY}`;
+    const searchUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&channelId=${encodeURIComponent(channelId)}&maxResults=${MAX_RESULTS}&order=date&type=video&key=${encodeURIComponent(apiKey)}`;
     
     const searchData = await fetchWithErrorHandling(searchUrl);
     
@@ -44,7 +47,7 @@ export async function fetchSermons(): Promise<YouTubeVideo[]> {
     const videoIds = searchData.items.map((item: any) => item.id.videoId).join(',');
 
     // Fetch video statistics
-    const videosUrl = `https://www.googleapis.com/youtube/v3/videos?part=statistics,snippet&id=${videoIds}&key=${YOUTUBE_API_KEY}`;
+    const videosUrl = `https://www.googleapis.com/youtube/v3/videos?part=statistics,snippet&id=${videoIds}&key=${encodeURIComponent(apiKey)}`;
     const videosData = await fetchWithErrorHandling(videosUrl);
 
     if (!videosData.items) {

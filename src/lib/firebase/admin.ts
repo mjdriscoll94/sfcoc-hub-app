@@ -1,6 +1,9 @@
 import { getApps, initializeApp, cert } from 'firebase-admin/app';
 import { getDatabase } from 'firebase-admin/database';
 import { getFirestore } from 'firebase-admin/firestore';
+import { createFederatedAdmin } from './federatedAdmin';
+
+let federatedAdmin: ReturnType<typeof createFederatedAdmin> | undefined;
 
 function escapeControlCharactersInJsonStrings(value: string): string {
   let normalized = '';
@@ -49,7 +52,27 @@ export const initAdmin = () => {
   try {
     if (getApps().length === 0) {
       console.log('Initializing Firebase Admin...');
+      const expectedProject = process.env.HUB_EXPECTED_FIREBASE_PROJECT_ID;
+      const databaseURL = process.env.NEXT_PUBLIC_FIREBASE_DATABASE_URL;
+      if (expectedProject && (
+        process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID !== expectedProject
+        || databaseURL !== `https://${expectedProject}-default-rtdb.firebaseio.com`
+      )) {
+        throw new Error('The Hub Firebase settings do not match the expected project.');
+      }
       
+      const provider = process.env.HUB_FIREBASE_OIDC_PROVIDER;
+      const serverIdentity = process.env.HUB_FIREBASE_OIDC_SERVICE_ACCOUNT;
+      if (provider || serverIdentity) {
+        if (!expectedProject || !provider || !serverIdentity) {
+          throw new Error('Firebase workload identity configuration is incomplete.');
+        }
+        const federated = createFederatedAdmin(expectedProject, provider, serverIdentity);
+        const app = initializeApp({ credential: federated.credential, projectId: expectedProject, databaseURL });
+        federatedAdmin = federated;
+        return { app, rtdb: getDatabase(app) };
+      }
+
       const serviceAccount = process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
       if (!serviceAccount) {
         throw new Error('FIREBASE_SERVICE_ACCOUNT_KEY environment variable is missing');
@@ -57,6 +80,9 @@ export const initAdmin = () => {
       
       try {
         const serviceAccountJson = parseServiceAccount(serviceAccount);
+        if (expectedProject && serviceAccountJson.project_id !== expectedProject) {
+          throw new Error('The Hub Firebase settings do not match the expected project.');
+        }
         console.log('Service account parsed successfully:', {
           projectId: serviceAccountJson.project_id,
           clientEmail: serviceAccountJson.client_email
@@ -64,7 +90,7 @@ export const initAdmin = () => {
         
         const app = initializeApp({
           credential: cert(serviceAccountJson),
-          databaseURL: process.env.NEXT_PUBLIC_FIREBASE_DATABASE_URL
+          databaseURL
         });
         
         console.log('Firebase Admin app initialized successfully');
@@ -99,5 +125,6 @@ export function getAdminApp() {
 
 /** Lazy Firestore instance. */
 export function getAdminDb() {
-  return getFirestore(getAdminApp());
+  const app = getAdminApp();
+  return federatedAdmin?.db ?? getFirestore(app);
 }

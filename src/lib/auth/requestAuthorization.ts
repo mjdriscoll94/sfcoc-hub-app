@@ -23,14 +23,26 @@ async function authorizedProfile(request: Request): Promise<AuthorizedProfile> {
     throw new RequestAuthorizationError('Authentication required.', 401);
   }
 
-  const decodedToken = await getAuth(getAdminApp()).verifyIdToken(authorization.slice(7));
+  const auth = getAuth(getAdminApp());
+  let decodedToken;
+  try {
+    decodedToken = await auth.verifyIdToken(authorization.slice(7), true);
+  } catch (error) {
+    const code = (error as { code?: string }).code;
+    if (code === 'auth/user-disabled' || code === 'auth/user-not-found'
+      || code === 'auth/id-token-revoked' || code === 'auth/id-token-expired'
+      || code === 'auth/argument-error' || code === 'auth/invalid-id-token') {
+      throw new RequestAuthorizationError('Sign in again to continue.', 401);
+    }
+    throw error;
+  }
   const snapshot = await getAdminDb().collection('users').doc(decodedToken.uid).get();
   if (!snapshot.exists) {
     throw new RequestAuthorizationError('Member profile not found.', 403);
   }
 
   const data = snapshot.data() ?? {};
-  if (data.approvalStatus !== 'approved') {
+  if (data.approvalStatus !== 'approved' || data.disabled === true) {
     throw new RequestAuthorizationError('Member access is not approved.', 403);
   }
 

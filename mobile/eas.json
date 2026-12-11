@@ -1,0 +1,18 @@
+{
+  "cli": { "appVersionSource": "remote" },
+  "build": {
+    "beta": {
+      "distribution": "store",
+      "environment": "preview",
+      "autoIncrement": true,
+      "env": { "HUB_BUILD_VARIANT": "beta" },
+      "ios": { "image": "macos-tahoe-26.6-xcode-27.2" }
+    }
+  },
+  "submit": {
+    "beta": {
+      "ios": { "ascAppId": "6841685833" },
+      "android": { "track": "internal", "releaseStatus": "draft" }
+    }
+  }
+}

@@ -3,7 +3,7 @@
 import { useEffect } from 'react';
 import { ExternalLink, ShieldCheck } from 'lucide-react';
 
-const GIVING_URL = 'https://give.tithe.ly/?formId=99dfd8d8-6864-11ee-90fc-1260ab546d11';
+import { GIVING_URL } from '@/lib/utils/givingUrl';
 
 export default function GivePage() {
   useEffect(() => {

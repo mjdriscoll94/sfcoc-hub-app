@@ -1,10 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { useAuth } from '@/lib/auth/AuthContext';
-import { collection, addDoc, getDocs, query, where } from 'firebase/firestore';
+import { collection, doc } from 'firebase/firestore';
 import { db } from '@/lib/firebase/config';
-import { sendAnnouncementEmail, type EmailSubscriber } from '@/lib/email/emailService';
 import { RequiredFieldIndicator, RequiredFieldsNote } from '@/components/forms/FieldRequirement';
 
 interface AnnouncementModalProps {
@@ -13,7 +12,8 @@ interface AnnouncementModalProps {
 }
 
 export default function AnnouncementModal({ isOpen, onClose }: AnnouncementModalProps) {
-  const { userProfile } = useAuth();
+  const { user, userProfile } = useAuth();
+  const publishId = useRef<string | undefined>(undefined);
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [type, setType] = useState('General');
@@ -28,34 +28,16 @@ export default function AnnouncementModal({ isOpen, onClose }: AnnouncementModal
     setError('');
 
     try {
-      // Create the announcement
-      const announcement = {
-        title,
-        content,
-        type,
-        createdAt: new Date(),
-        createdBy: {
-          uid: userProfile.uid,
-          displayName: userProfile.displayName || 'Anonymous',
-        },
-      };
-
-      // Save to Firestore
-      await addDoc(collection(db, 'announcements'), announcement);
-
-      // Get all users who are subscribed to announcements
-      const usersSnapshot = await getDocs(
-        query(collection(db, 'users'), where('emailSubscriptions.announcements', '==', true))
-      );
-
-      const subscribers: EmailSubscriber[] = usersSnapshot.docs.map(doc => ({
-        email: doc.data().email,
-        name: doc.data().displayName,
-        emailSubscriptions: doc.data().emailSubscriptions || {},
-      }));
-
-      // Send email to subscribers
-      await sendAnnouncementEmail(subscribers, title, content);
+      if (!user) throw new Error('Sign in again before publishing.');
+      publishId.current ??= doc(collection(db, 'announcements')).id;
+      const response = await fetch('/api/admin/mobile/announcements', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await user.getIdToken()}` },
+        body: JSON.stringify({ id: publishId.current, title,
+          content: typeof content === 'string' ? content : JSON.stringify(content), type }),
+      });
+      if (!response.ok) throw new Error('Could not publish this announcement.');
+      publishId.current = undefined;
 
       // Reset form and close modal
       setTitle('');

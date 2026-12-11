@@ -1,0 +1,12 @@
+{
+  "auth": {
+    "providers": { "emailPassword": true }
+  },
+  "database": {
+    "rules": "database.beta.rules.json"
+  },
+  "firestore": {
+    "rules": "firestore.beta.rules",
+    "indexes": "firestore.indexes.json"
+  }
+}

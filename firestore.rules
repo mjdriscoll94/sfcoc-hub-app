@@ -2,6 +2,59 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+    function self(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+    function actor() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+    function approved() {
+      return signedIn() && actor().get('approvalStatus', '') == 'approved'
+        && actor().get('disabled', false) == false;
+    }
+    function admin() {
+      return approved() && (actor().get('isAdmin', false) == true || actor().get('role', '') == 'admin');
+    }
+
+    match /users/{uid} {
+      allow get: if self(uid) || approved();
+      allow list: if approved();
+      allow create: if self(uid) && request.resource.data.uid == uid
+        && request.resource.data.email == request.auth.token.get('email', null)
+        && request.resource.data.get('role', '') == 'user'
+        && request.resource.data.get('isAdmin', true) == false
+        && request.resource.data.get('approvalStatus', '') == 'pending'
+        && request.resource.data.get('disabled', false) == false;
+      allow update: if admin() || (self(uid)
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['uid', 'email', 'role', 'isAdmin', 'disabled'])
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['approvalStatus'])
+          || (resource.data.get('approvalStatus', '') == '' && request.resource.data.get('approvalStatus', '') == 'pending')));
+      allow delete: if admin();
+    }
+
+    function organizer() {
+      return admin() || (approved() && actor().get('role', '') == 'organizer');
+    }
+
+    match /announcements/{id} {
+      allow read: if approved();
+      allow create: if organizer()
+        && !request.resource.data.keys().hasAny(['mobileAlertQueuedAt']);
+      allow update: if organizer()
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['mobileAlertQueuedAt']);
+      allow delete: if organizer();
+    }
+    match /serviceAssignments/{id} {
+      allow read: if approved();
+      allow write: if false;
+    }
+    match /serviceRoleParticipants/{id} {
+      allow read, write: if organizer();
+    }
+
     // Leadership course records are served only through authenticated server APIs.
     // Firebase Admin bypasses client rules after verifying membership or administrator access.
     match /leadershipLessons/{document=**} {
@@ -14,10 +67,27 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Phone tokens are accessed only by the authenticated server endpoints.
+    match /mobilePushDevices/{document=**} {
+      allow read, write: if false;
+    }
+
     // Temporary rule retained for existing collections until their rules are migrated.
     match /{topLevelCollection}/{document=**} {
-      allow read, write: if topLevelCollection != 'leadershipLessons'
-        && topLevelCollection != 'prayerPraise';
+      allow read, write: if topLevelCollection != 'users'
+        && topLevelCollection != 'leadershipLessons'
+        && topLevelCollection != 'prayerPraise'
+        && topLevelCollection != 'mobilePushDevices'
+        && topLevelCollection != 'mobileBroadcasts'
+        && topLevelCollection != 'mobileCalendarActions'
+        && topLevelCollection != 'mobileBroadcastUploads'
+        && topLevelCollection != 'emailLists'
+        && topLevelCollection != 'emailUnsubscribes'
+        && topLevelCollection != 'systemEmailDeliveries'
+        && topLevelCollection != 'emailNotificationSettings'
+        && topLevelCollection != 'announcements'
+        && topLevelCollection != 'serviceAssignments'
+        && topLevelCollection != 'serviceRoleParticipants';
     }
 
     // These rules will be uncommented after initialization

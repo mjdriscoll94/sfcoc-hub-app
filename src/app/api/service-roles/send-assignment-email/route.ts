@@ -1,10 +1,13 @@
 import { NextResponse } from 'next/server';
+import { RequestAuthorizationError } from '@/lib/auth/requestAuthorization';
+import { requireStaff } from '@/lib/staff/server';
 import { getAdminDb } from '@/lib/firebase/admin';
 import { format } from 'date-fns';
 import { transporter, getEmailFromServiceRoles } from '@/lib/email/config';
 
 export async function POST(request: Request) {
   try {
+    await requireStaff(request, 'canAssignServiceRoles');
     const { assignmentId, userId, role, date } = await request.json();
 
     console.log('Received assignment email request:', { assignmentId, userId, role, date });
@@ -199,6 +202,9 @@ export async function POST(request: Request) {
       messageId: result.messageId 
     });
   } catch (error) {
+    if (error instanceof RequestAuthorizationError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
     console.error('Error sending service assignment email:', error);
     return NextResponse.json(
       { error: 'Failed to send email', details: error instanceof Error ? error.message : String(error) },

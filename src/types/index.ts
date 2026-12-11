@@ -15,6 +15,7 @@ export interface UserProfile {
   createdAt: Date;
   updatedAt: Date;
   disabled?: boolean;
+  accountDeletionRequestedAt?: Date;
   customClaims?: { admin: boolean };
   emailSubscriptions: {
     announcements: boolean;
@@ -22,6 +23,7 @@ export interface UserProfile {
     newsletter: boolean;
     prayerRequests?: boolean;
     praiseReports?: boolean;
+    followedPrayerRequests?: boolean;
   };
   /** True after the member uses the global unsubscribe link in an email. */
   emailGloballyUnsubscribed?: boolean;

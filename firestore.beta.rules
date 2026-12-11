@@ -1,0 +1,76 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+    function self(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+    function profile() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+    function approved() {
+      return signedIn() && profile().approvalStatus == 'approved'
+        && profile().get('disabled', false) == false;
+    }
+    function admin() {
+      return approved() && (profile().get('isAdmin', false) == true || profile().role == 'admin');
+    }
+    function announcementStaff() {
+      return admin() || (approved() && profile().role == 'organizer');
+    }
+    function directoryMember() {
+      return admin() || (approved() && profile().role in ['organizer', 'member', 'lifeGroupLeader', 'lifeGroupOrganizer']);
+    }
+
+    match /users/{uid} {
+      allow get: if self(uid) || announcementStaff();
+      allow list: if announcementStaff();
+      allow create: if self(uid)
+        && request.resource.data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'photoURL', 'role', 'isAdmin', 'approvalStatus',
+          'notificationsEnabled', 'createdAt', 'updatedAt', 'emailSubscriptions'
+        ])
+        && request.resource.data.uid == uid
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.role == 'user'
+        && request.resource.data.isAdmin == false
+        && request.resource.data.approvalStatus == 'pending'
+        && request.resource.data.notificationsEnabled == false;
+      allow update: if admin() || (self(uid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'displayName', 'photoURL', 'notificationsEnabled', 'lastNotificationCheck',
+          'hasSeenOnboardingTour', 'updatedAt', 'theme'
+        ]));
+    }
+    match /announcements/{id} {
+      allow read: if approved();
+      allow create: if announcementStaff()
+        && request.resource.data.createdBy.uid == request.auth.uid
+        && !request.resource.data.keys().hasAny(['mobileAlertQueuedAt']);
+      allow update: if announcementStaff()
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['mobileAlertQueuedAt']);
+      allow delete: if announcementStaff();
+    }
+    match /serviceAssignments/{id} {
+      allow read: if approved();
+      allow write: if false;
+    }
+    match /serviceRoleParticipants/{id} {
+      allow read, write: if announcementStaff();
+    }
+    match /members/{id} {
+      allow read: if directoryMember();
+      allow write: if admin();
+    }
+    match /{collection}/{id} {
+      allow read: if approved() && collection in [
+        'bulletins', 'lesson-notes', 'calendarEvents', 'lifeGroups', 'volunteerOpportunities'
+      ];
+      allow write: if admin() && collection in [
+        'bulletins', 'lesson-notes', 'calendarEvents', 'lifeGroups', 'volunteerOpportunities'
+      ];
+    }
+  }
+}

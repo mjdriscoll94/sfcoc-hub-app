@@ -3,6 +3,7 @@ import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { getAdminDb } from '@/lib/firebase/admin';
 import { RequestAuthorizationError, requireApprovedMember } from '@/lib/auth/requestAuthorization';
 import { sendPrayerUpdateNotifications } from '@/lib/prayer/email';
+import { sendMobilePush } from '@/lib/notifications/mobilePush';
 import {
   errorStatus,
   isAdministrator,
@@ -76,13 +77,21 @@ export async function POST(request: Request, { params }: RouteContext) {
     await batch.commit();
 
     after(async () => {
+      const followerIds: string[] = Array.isArray(data.followerIds)
+        ? data.followerIds.filter((id: unknown): id is string => typeof id === 'string')
+        : [];
+      const mobile = !archiveAfter && data.isAdminOnly !== true
+        ? sendMobilePush(db, { kind: 'prayer-update', id, updateId: updateReference.id }, followerIds.filter(uid => uid !== profile.uid))
+          .catch(() => console.error('Prayer update phone alert failed.'))
+        : Promise.resolve();
       try {
+        if (data.isAdminOnly === true) return;
         await sendPrayerUpdateNotifications({
           db,
           requestId: id,
           requestTitle: String(data.title ?? 'Prayer request'),
           updateText: text,
-          followerIds: Array.isArray(data.followerIds) ? data.followerIds : [],
+          followerIds,
           updaterId: profile.uid,
           authorId: String(data.author?.id ?? ''),
           updaterIsAdmin: admin,
@@ -91,6 +100,7 @@ export async function POST(request: Request, { params }: RouteContext) {
       } catch (error) {
         console.error(`Prayer update notification failed for ${id}:`, error);
       }
+      await mobile;
     });
 
     const created = await updateReference.get();

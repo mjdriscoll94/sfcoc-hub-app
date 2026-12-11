@@ -4,6 +4,7 @@ import { getAuth } from 'firebase-admin/auth';
 import { calendarEventFromFirestore, expandAllEvents } from '@/lib/calendar/recurrence';
 import { dateOnlyKeyFromUtc } from '@/lib/calendar/dateOnly';
 import { getAdminApp, getAdminDb } from '@/lib/firebase/admin';
+import { announcementText } from '@/lib/utils/announcementText';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,15 +15,20 @@ function toMillis(value: unknown, fallback = Date.now()): number {
   return fallback;
 }
 
-async function loadAnnouncements(db: Firestore) {
+async function loadAnnouncements(db: Firestore, includePreview: boolean) {
   const snapshot = await db.collection('announcements').orderBy('createdAt', 'desc').limit(3).get();
-  return snapshot.docs.map((document) => {
+  return snapshot.docs.map((document, index) => {
     const data = document.data();
+    const content = includePreview && index === 0 && typeof data.content === 'string'
+      ? announcementText(data.content).replace(/\s+/g, ' ')
+      : '';
+    const preview = content.length > 240 ? content.slice(0, 240).replace(/\s+\S*$/, '') + '…' : content;
     return {
       id: document.id,
       title: String(data.title ?? 'Announcement'),
       type: String(data.type ?? 'General'),
       createdAt: toMillis(data.createdAt),
+      ...(preview && { preview }),
     };
   });
 }
@@ -97,16 +103,19 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'Authentication required.' }, { status: 401 });
     }
 
-    const decodedToken = await getAuth(getAdminApp()).verifyIdToken(authorization.slice(7));
+    const mobileView = new URL(request.url).searchParams.get('view') === 'mobile';
+    const decodedToken = await getAuth(getAdminApp()).verifyIdToken(authorization.slice(7), mobileView);
     const db = getAdminDb();
     const userSnapshot = await db.collection('users').doc(decodedToken.uid).get();
-    const approvalStatus = userSnapshot.data()?.approvalStatus;
-    if (!userSnapshot.exists || approvalStatus === 'pending' || approvalStatus === 'rejected') {
+    const user = userSnapshot.data();
+    const approvalStatus = user?.approvalStatus;
+    if (!userSnapshot.exists || approvalStatus === 'pending' || approvalStatus === 'rejected'
+      || (mobileView && (approvalStatus !== 'approved' || user?.disabled === true))) {
       return NextResponse.json({ error: 'Member access is not approved.' }, { status: 403 });
     }
 
     const [announcements, events, bulletin, lessonNote, prayerCount] = await Promise.allSettled([
-      loadAnnouncements(db),
+      loadAnnouncements(db, mobileView),
       loadUpcomingEvents(db),
       loadLatestResource(db, 'bulletins'),
       loadLatestResource(db, 'lesson-notes'),
@@ -127,6 +136,13 @@ export async function GET(request: Request) {
         lessonNote: lessonNote.status === 'fulfilled' ? lessonNote.value : null,
         prayerCount: prayerCount.status === 'fulfilled' ? prayerCount.value : 0,
         partialError: failures.length > 0,
+        ...(mobileView && {
+          failedSections: {
+            announcements: announcements.status === 'rejected',
+            events: events.status === 'rejected',
+            documents: bulletin.status === 'rejected' || lessonNote.status === 'rejected',
+          },
+        }),
       },
       { headers: { 'Cache-Control': 'private, no-store' } }
     );

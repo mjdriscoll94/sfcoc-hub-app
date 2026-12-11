@@ -23,9 +23,7 @@ import { useMemberDashboard } from '@/hooks/useMemberDashboard';
 import { useDashboardMedia } from '@/hooks/useDashboardMedia';
 import { isOnboardingTourActive, useOnboardingTour, useTourActive } from '@/components/tour';
 import { LoadingSkeleton } from '@/components/LoadingSkeleton';
-
-const DIRECTORY_URL =
-  'https://members.instantchurchdirectory.com/families/7aa8b3f0-5f58-4ef4-a314-9ab636f24cf4';
+import { DIRECTORY_URL } from '@/lib/utils/directoryUrl';
 
 function DashboardSection({
   headingId,

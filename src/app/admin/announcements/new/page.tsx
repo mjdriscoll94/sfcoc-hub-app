@@ -1,12 +1,11 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth/AuthContext';
-import { collection, addDoc, serverTimestamp, getDocs, query, where } from 'firebase/firestore';
+import { collection, doc } from 'firebase/firestore';
 import { db } from '@/lib/firebase/config';
 import RichTextEditor from '@/components/RichTextEditor';
-import { sendAnnouncementEmail, type EmailSubscriber } from '@/lib/email/emailService';
 import BackButton from '@/components/BackButton';
 import { ROLE_PERMISSIONS } from '@/types/roles';
 import { RequiredFieldIndicator, RequiredFieldsNote } from '@/components/forms/FieldRequirement';
@@ -28,6 +27,7 @@ export default function NewAnnouncementPage() {
     document.title = 'New Announcement | Sioux Falls Church of Christ';
   }, []);
 
+  const publishId = useRef<string | undefined>(undefined);
   const [title, setTitle] = useState('');
   const [content, setContent] = useState<string | TipTapContent>('');
   const [type, setType] = useState<AnnouncementType>('General');
@@ -35,7 +35,7 @@ export default function NewAnnouncementPage() {
   const [error, setError] = useState<string | null>(null);
   const [showSuccess, setShowSuccess] = useState(false);
   const router = useRouter();
-  const { userProfile } = useAuth();
+  const { user, userProfile } = useAuth();
 
   const canManageAnnouncements = userProfile?.isAdmin || (
     userProfile?.role && ROLE_PERMISSIONS[userProfile.role]?.canManageAnnouncements
@@ -55,41 +55,6 @@ export default function NewAnnouncementPage() {
     return null;
   }
 
-  const sendNotification = async (announcement: { title: string; content: string; type: string }) => {
-    try {
-      // Strip HTML tags for notification body
-      const tempDiv = document.createElement('div');
-      tempDiv.innerHTML = announcement.content;
-      const plainText = tempDiv.textContent || tempDiv.innerText || '';
-      
-      // Truncate content for notification
-      const truncatedContent = plainText.length > 100 
-        ? plainText.substring(0, 97) + '...'
-        : plainText;
-
-      const response = await fetch('/api/notifications/send', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          topic: 'announcements',
-          notification: {
-            title: `New ${announcement.type}: ${announcement.title}`,
-            body: truncatedContent,
-            url: '/announcements',
-          },
-        }),
-      });
-
-      if (!response.ok) {
-        console.error('Failed to send notification:', await response.text());
-      }
-    } catch (error) {
-      console.error('Error sending notification:', error);
-    }
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -97,64 +62,16 @@ export default function NewAnnouncementPage() {
     setIsSubmitting(true);
 
     try {
-      // Create the announcement data
-      const announcementData = {
-        title,
-        content: typeof content === 'string' ? content.trim() : JSON.stringify(content),
-        type,
-        createdAt: serverTimestamp(),
-        createdBy: {
-          uid: userProfile.uid,
-          displayName: userProfile.displayName || 'Unknown'
-        }
-      };
-
-      // Create the announcement
-      const docRef = await addDoc(collection(db, 'announcements'), announcementData);
-      console.log('Created announcement with ID:', docRef.id);
-
-      // Get all users who are subscribed to announcements
-      const usersSnapshot = await getDocs(
-        query(collection(db, 'users'), where('emailSubscriptions.announcements', '==', true))
-      );
-
-      console.log('Found subscribed users:', usersSnapshot.docs.length);
-
-      const subscribers: EmailSubscriber[] = usersSnapshot.docs.map(doc => {
-        const data = doc.data();
-        console.log('Subscriber data:', {
-          email: data.email,
-          name: data.displayName,
-          subscriptions: data.emailSubscriptions,
-        });
-        return {
-          email: data.email,
-          name: data.displayName,
-          emailSubscriptions: data.emailSubscriptions || {},
-        };
+      if (!user) throw new Error('Sign in again before publishing.');
+      publishId.current ??= doc(collection(db, 'announcements')).id;
+      const response = await fetch('/api/admin/mobile/announcements', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await user.getIdToken()}` },
+        body: JSON.stringify({ id: publishId.current, title,
+          content: typeof content === 'string' ? content : JSON.stringify(content), type, format: 'rich' }),
       });
-
-      if (subscribers.length === 0) {
-        console.log('No subscribers found for announcements');
-      } else {
-        console.log(`Attempting to send email to ${subscribers.length} subscribers`);
-      }
-
-      try {
-        // Send email to subscribers
-        const emailContent = typeof content === 'string' ? content : JSON.stringify(content);
-        const emailResult = await sendAnnouncementEmail(subscribers, title, emailContent);
-        console.log('Email sending result:', emailResult);
-      } catch (emailError) {
-        console.error('Error sending announcement email:', emailError);
-      }
-
-      // Send push notification
-      await sendNotification({
-        title,
-        content: typeof content === 'string' ? content : JSON.stringify(content),
-        type
-      });
+      if (!response.ok) throw new Error('Could not publish this announcement.');
+      publishId.current = undefined;
 
       // Show success message
       setShowSuccess(true);
