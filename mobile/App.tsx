@@ -20,7 +20,7 @@ import {
 import { collection, doc, getDocFromServer, serverTimestamp, setDoc, type Firestore } from 'firebase/firestore';
 import { DIRECTORY_URL } from '../src/lib/utils/directoryUrl';
 import { GIVING_URL } from '../src/lib/utils/givingUrl';
-import { announcementText } from '../src/lib/utils/announcementText';
+import { announcementSpans, announcementText } from '../src/lib/utils/announcementText';
 import { CHURCH_COMMONS_PRIVACY_PATH } from '../src/lib/utils/churchCommonsPrivacy';
 import { defaultEmailSubscriptions, readEmailSubscriptions } from '../src/lib/utils/emailPreferences';
 import { getSignInErrorMessage } from '../src/lib/auth/signInError';
@@ -101,8 +101,8 @@ function Toggle({ label, value, onChange, colors, disabled }: {
   </View>;
 }
 
-function showLink(url: string) {
-  if (!url.startsWith('https://')) return;
+function showLink(url: string, allowHttp = false) {
+  if (!url.startsWith('https://') && !(allowHttp && url.startsWith('http://'))) return;
   void WebBrowser.openBrowserAsync(url).catch(() => Alert.alert('Couldn’t open the link', 'Please try again.'));
 }
 
@@ -765,7 +765,12 @@ function AnnouncementScreen({ user, colors, itemId, backLabel, onBack, onOpen }:
         <Heading colors={colors}>{current.title}</Heading>
         {currentMetadata ? <Text style={[styles.homeDetail, { color: colors.secondary }]}>{currentMetadata}</Text> : null}
       </View>
-      {current.body ? <Text style={[styles.announcementBody, { color: colors.text }]}>{announcementText(current.body)}</Text> : null}
+      {current.body ? <Text style={[styles.announcementBody, { color: colors.text }]}>
+        {announcementSpans(current.body).map(({ text, url }, index) => url
+          ? <Text key={index} accessibilityRole="link" onPress={() => showLink(url, true)}
+              style={{ color: colors.accent, textDecorationLine: 'underline' }}>{text}</Text>
+          : text)}
+      </Text> : null}
     </> : result.loading ? <ActivityIndicator color={colors.accent} accessibilityLabel="Loading announcement" />
       : result.error ? <>
         <Message colors={colors}>We couldn’t load this announcement.</Message>

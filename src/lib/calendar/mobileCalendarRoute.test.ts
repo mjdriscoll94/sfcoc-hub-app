@@ -41,6 +41,7 @@ vi.mock('@/lib/firebase/admin', () => ({
 }));
 
 import { GET } from '../../app/api/member/mobile/[section]/route';
+import { calendarRange } from './mobileCalendar';
 
 function handle(query: string) {
   return GET(new Request('https://hub.example/api/member/mobile/calendar?' + query), {
@@ -90,5 +91,19 @@ describe('member calendar API', () => {
       range: { from: '2026-01-01', to: '2027-01-01' },
       days: { '2026-12-05': 1, '2026-12-06': 2 },
     });
+  });
+
+  it('returns a recurring evening event on the final date visible in the app', async () => {
+    const study = event('Midweek study', '2026-12-16T01:00:00Z', '2026-12-16T02:00:00Z');
+    state.events = [{ ...study, data: () => ({
+      ...study.data(), hasRecurrence: true, recurrenceType: 'weekly', calendarTimeZone: 'America/Chicago',
+      recurrenceByWeekday: [2], recurrenceExceptions: ['2026-12-22'],
+    }) }];
+    const range = calendarRange('threeDays', '2026-12-27');
+    const result = await handle(new URLSearchParams(range).toString());
+    expect(result.status).toBe(200);
+    expect((await result.json()).items).toMatchObject([
+      { title: 'Midweek study', startDate: Date.parse('2026-12-30T01:00:00Z') },
+    ]);
   });
 });

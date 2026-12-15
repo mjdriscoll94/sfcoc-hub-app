@@ -1,6 +1,7 @@
 import { dateOnlyKeyFromUtc } from './dateOnly';
 
 export type CalendarView = 'threeDays' | 'week' | 'month' | 'year' | 'upcoming';
+/** Church calendar dates. The first day is included and the end date is excluded. */
 export type DateRange = { from: string; to: string };
 
 export const CHURCH_TIME_ZONE = 'America/Chicago';
