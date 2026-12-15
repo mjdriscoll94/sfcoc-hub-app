@@ -21,6 +21,13 @@ describe('mobile calendar ranges', () => {
 });
 
 describe('dates shown for calendar occurrences', () => {
+  it('includes an evening occurrence on the last visible day of a three-day view', () => {
+    const range = calendarRange('threeDays', '2026-12-27');
+    const event = { id: 'study', title: 'Study', startDate: Date.parse('2026-12-30T01:00:00Z') };
+    expect(occurrenceDays(event, range)).toEqual(['2026-12-29']);
+    expect(occurrenceDays(event, { ...range, to: '2026-12-29' })).toEqual([]);
+  });
+
   it('keeps evening events on the Chicago date and treats midnight as an exclusive end', () => {
     const startDate = Date.parse('2026-12-04T01:00:00Z');
     expect(churchDateKey(startDate)).toBe('2026-12-03');

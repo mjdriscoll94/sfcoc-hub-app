@@ -24,6 +24,8 @@ import { useDashboardMedia } from '@/hooks/useDashboardMedia';
 import { isOnboardingTourActive, useOnboardingTour, useTourActive } from '@/components/tour';
 import { LoadingSkeleton } from '@/components/LoadingSkeleton';
 import { DIRECTORY_URL } from '@/lib/utils/directoryUrl';
+import { churchTimeLabel } from '@/lib/calendar/churchTime';
+import { CHURCH_TIME_ZONE } from '@/lib/calendar/mobileCalendar';
 
 function DashboardSection({
   headingId,
@@ -200,13 +202,13 @@ export function MemberDashboard() {
                   {dashboard.events.map((event) => (
                     <li key={event.id} className="flex gap-3 rounded-xl bg-bg p-3">
                       <time className="w-[4.5rem] shrink-0 rounded-lg bg-white px-2 py-2 text-center font-bold text-coral-dark shadow-sm tabular-nums" dateTime={event.startDate.toISOString()}>
-                        <span className="block text-xs uppercase">{event.startDate.toLocaleDateString('en-US', { weekday: 'short' })}</span>
-                        <span className="block whitespace-nowrap text-base leading-tight">{event.startDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>
+                        <span className="block text-xs uppercase">{event.startDate.toLocaleDateString('en-US', { weekday: 'short', timeZone: event.allDay ? undefined : CHURCH_TIME_ZONE })}</span>
+                        <span className="block whitespace-nowrap text-base leading-tight">{event.startDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: event.allDay ? undefined : CHURCH_TIME_ZONE })}</span>
                       </time>
                       <div className="min-w-0 py-1">
                         <p className="font-bold text-charcoal">{event.title}</p>
                         <p className="mt-0.5 text-sm text-text-light">
-                          {event.allDay ? 'All day' : event.startDate.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
+                          {event.allDay ? 'All day' : churchTimeLabel(event.startDate)}
                           {event.location ? ` • ${event.location}` : ''}
                         </p>
                       </div>
