@@ -23,7 +23,7 @@ type AnnouncementSpan = { text: string; url?: string };
 
 function linkDestination(attributes: string): string | undefined {
   const attributePattern = /([^\s=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
-  for (const [, name, doubleQuoted, singleQuoted, bare] of attributes.matchAll(attributePattern)) {
+  for (const [, name, doubleQuoted, singleQuoted, bare] of Array.from(attributes.matchAll(attributePattern))) {
     if (name.toLowerCase() !== 'href') continue;
     const href = decodeEntities(doubleQuoted ?? singleQuoted ?? bare ?? '').trim();
     try {
@@ -40,7 +40,7 @@ export function announcementSpans(value: string): AnnouncementSpan[] {
   const spans: AnnouncementSpan[] = [];
   const anchors = /<a\b((?:"[^"]*"|'[^']*'|[^"'<>])*)>([\s\S]*?)<\/a\s*>/gi;
   let offset = 0;
-  for (const match of value.matchAll(anchors)) {
+  for (const match of Array.from(value.matchAll(anchors))) {
     spans.push({ text: decodeEntities(plainText(value.slice(offset, match.index))) });
     const label = decodeEntities(plainText(match[2]));
     const url = linkDestination(match[1]);

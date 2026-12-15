@@ -1,6 +1,7 @@
 import { addDays, addWeeks, addMonths, addYears, endOfDay, startOfWeek } from 'date-fns';
-import { projectChurchTime, restoreChurchTime } from './churchTime';
-import { CHURCH_TIME_ZONE } from './mobileCalendar';
+import { chicagoInstant, projectChurchTime, restoreChurchTime } from './churchTime';
+import { dateOnlyKeyFromUtc } from './dateOnly';
+import { allDayLastDateKey, CHURCH_TIME_ZONE } from './mobileCalendar';
 import type { CalendarEvent, RecurrenceType } from '@/lib/firebase/models';
 
 /** Map Firestore document data (client or admin SDK) to CalendarEvent */
@@ -37,7 +38,10 @@ export function calendarEventFromFirestore(id: string, d: Record<string, unknown
     createdAt: (d.createdAt as { toDate?: () => Date })?.toDate?.(),
     createdBy: d.createdBy as string | undefined,
     recurrenceType: rt,
-    calendarTimeZone: d.calendarTimeZone === CHURCH_TIME_ZONE ? CHURCH_TIME_ZONE : undefined,
+    // Untagged timed series are from the original church calendar. Interpret
+    // their stored start in Sioux Falls to keep future occurrences at that hour.
+    calendarTimeZone: d.calendarTimeZone === CHURCH_TIME_ZONE || (!d.calendarTimeZone && !d.allDay)
+      ? CHURCH_TIME_ZONE : undefined,
     recurrenceInterval: typeof interval === 'number' && interval > 0 ? interval : undefined,
     recurrenceUntil,
     hasRecurrence: (d.hasRecurrence as boolean | undefined) ?? rt !== 'none',
@@ -311,6 +315,17 @@ function expandLocalEventToInstances(
 }
 
 export function expandEventToInstances(base: CalendarEvent, rangeStart: Date, rangeEnd: Date): CalendarEvent[] {
+  if (base.allDay && !base.calendarTimeZone && base.recurrenceType && base.recurrenceType !== 'none') {
+    // Older all-day series use UTC dates, including records stored at midnight UTC.
+    // Rebase those dates to church midnight before expanding in the church's time zone.
+    return expandEventToInstances({
+      ...base,
+      startDate: chicagoInstant(dateOnlyKeyFromUtc(base.startDate), '00:00'),
+      endDate: base.endDate ? chicagoInstant(allDayLastDateKey(base.startDate, base.endDate), '23:59:59') : undefined,
+      recurrenceUntil: base.recurrenceUntil ? chicagoInstant(dateOnlyKeyFromUtc(base.recurrenceUntil), '12:00') : undefined,
+      calendarTimeZone: CHURCH_TIME_ZONE,
+    }, rangeStart, rangeEnd);
+  }
   if (base.calendarTimeZone !== CHURCH_TIME_ZONE || !base.recurrenceType || base.recurrenceType === 'none') {
     return expandLocalEventToInstances(base, rangeStart, rangeEnd);
   }

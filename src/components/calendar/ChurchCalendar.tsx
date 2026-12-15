@@ -4,6 +4,9 @@ import { useEffect, useState, useRef, useMemo, useCallback } from 'react';
 import { useAuth } from '@/lib/auth/AuthContext';
 import { db } from '@/lib/firebase/config';
 import { toIcsString } from '@/lib/calendar/ics';
+import { chicagoInstant, churchTime, churchTimeLabel, projectChurchTime } from '@/lib/calendar/churchTime';
+import { dateOnlyKeyFromUtc } from '@/lib/calendar/dateOnly';
+import { allDayLastDateKey, CHURCH_TIME_ZONE, churchDateKey, dateForKey, occurrenceDateSpan, shiftCalendarDay, weekdayForKey } from '@/lib/calendar/mobileCalendar';
 import {
   collection,
   doc,
@@ -125,7 +128,7 @@ function getWeekStart(d: Date): Date {
 
 function formatEventTime(ev: CalendarEvent): string {
   if (ev.allDay) return 'All day';
-  return ev.startDate.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return churchTimeLabel(ev.startDate);
 }
 
 function eventColor(ev: CalendarEvent): string {
@@ -200,6 +203,28 @@ async function stripCategoryFromEvents(categoryId: string): Promise<void> {
   }
 }
 
+function eventStartDay(event: CalendarEvent) {
+  return event.allDay ? dateOnlyKeyFromUtc(event.startDate) : churchDateKey(event.startDate.getTime());
+}
+
+function eventLastDay(event: CalendarEvent) {
+  if (event.allDay) return event.endDate ? allDayLastDateKey(event.startDate, event.endDate) : eventStartDay(event);
+  return occurrenceDateSpan({
+    startDate: event.startDate.getTime(), endDate: event.endDate?.getTime(),
+  }).last;
+}
+
+function calendarQueryBounds(focusDate: Date, view: 'year' | 'month' | 'week') {
+  const year = focusDate.getFullYear();
+  const month = focusDate.getMonth();
+  const first = view === 'year' ? new Date(year, 0, 1)
+    : view === 'month' ? new Date(year, month, 1) : getWeekStart(focusDate);
+  const next = view === 'year' ? toDateKey(year + 1, 0, 1)
+    : view === 'month' ? toDateInputLocal(new Date(year, month + 1, 1)) : shiftCalendarDay(toDateInputLocal(first), 7);
+  // All-day records can begin at midnight UTC, while timed events use Sioux Falls midnight.
+  return [dateForKey(toDateInputLocal(first)), new Date(chicagoInstant(next, '00:00').getTime() - 1)] as const;
+}
+
 async function loadEventsForRange(queryStart: Date, queryEnd: Date): Promise<CalendarEvent[]> {
   const q1 = query(
     collection(db, 'calendarEvents'),
@@ -242,7 +267,7 @@ export function ChurchCalendar({
   title = 'Calendar',
   subtitle,
 }: ChurchCalendarProps) {
-  const today = new Date();
+  const today = projectChurchTime(new Date());
   const [viewMode, setViewMode] = useState<'year' | 'month' | 'week'>('year');
   const [focusDate, setFocusDate] = useState(() => new Date(today.getFullYear(), today.getMonth(), 1));
   const [events, setEvents] = useState<CalendarEvent[]>([]);
@@ -291,23 +316,7 @@ export function ChurchCalendar({
   }, []);
 
   useEffect(() => {
-    let queryStart: Date;
-    let queryEnd: Date;
-    const y = focusDate.getFullYear();
-    const m = focusDate.getMonth();
-    if (viewMode === 'year') {
-      queryStart = new Date(y, 0, 1);
-      queryEnd = new Date(y, 11, 31, 23, 59, 59);
-    } else if (viewMode === 'month') {
-      queryStart = new Date(y, m, 1);
-      queryEnd = new Date(y, m + 1, 0, 23, 59, 59);
-    } else {
-      const weekStart = getWeekStart(focusDate);
-      queryStart = new Date(weekStart);
-      queryEnd = new Date(weekStart);
-      queryEnd.setDate(queryEnd.getDate() + 6);
-      queryEnd.setHours(23, 59, 59, 999);
-    }
+    const [queryStart, queryEnd] = calendarQueryBounds(focusDate, viewMode);
     let cancelled = false;
     setLoading(true);
     loadEventsForRange(queryStart, queryEnd)
@@ -354,16 +363,10 @@ export function ChurchCalendar({
   const eventsByDate = useMemo(() => {
     const map: Record<string, CalendarEvent[]> = {};
     filteredEvents.forEach((ev) => {
-      const start = ev.startDate;
-      const end = ev.endDate ?? ev.startDate;
-      const startDay = new Date(start.getFullYear(), start.getMonth(), start.getDate());
-      const endDay = new Date(end.getFullYear(), end.getMonth(), end.getDate());
-      const cursor = new Date(startDay);
-      while (cursor <= endDay) {
-        const key = toDateKey(cursor.getFullYear(), cursor.getMonth(), cursor.getDate());
-        if (!map[key]) map[key] = [];
-        map[key].push(ev);
-        cursor.setDate(cursor.getDate() + 1);
+      if (!Number.isFinite(ev.startDate.getTime()) || (ev.endDate && !Number.isFinite(ev.endDate.getTime()))) return;
+      const last = eventLastDay(ev);
+      for (let day = eventStartDay(ev); day <= last; day = shiftCalendarDay(day, 1)) {
+        (map[day] ??= []).push(ev);
       }
     });
     for (const key of Object.keys(map)) {
@@ -383,23 +386,7 @@ export function ChurchCalendar({
   };
 
   const onEventAdded = () => {
-    const y = focusDate.getFullYear();
-    const m = focusDate.getMonth();
-    let queryStart: Date;
-    let queryEnd: Date;
-    if (viewMode === 'year') {
-      queryStart = new Date(y, 0, 1);
-      queryEnd = new Date(y, 11, 31, 23, 59, 59);
-    } else if (viewMode === 'month') {
-      queryStart = new Date(y, m, 1);
-      queryEnd = new Date(y, m + 1, 0, 23, 59, 59);
-    } else {
-      const weekStart = getWeekStart(focusDate);
-      queryStart = new Date(weekStart);
-      queryEnd = new Date(weekStart);
-      queryEnd.setDate(queryEnd.getDate() + 6);
-      queryEnd.setHours(23, 59, 59, 999);
-    }
+    const [queryStart, queryEnd] = calendarQueryBounds(focusDate, viewMode);
     setLoading(true);
     loadEventsForRange(queryStart, queryEnd)
       .then(setEvents)
@@ -517,7 +504,7 @@ export function ChurchCalendar({
                   onClick={() => {
                     setViewMode(mode);
                     if (mode === 'month') setFocusDate(() => new Date(today.getFullYear(), today.getMonth(), 1));
-                    if (mode === 'week') setFocusDate(() => new Date());
+                    if (mode === 'week') setFocusDate(() => projectChurchTime(new Date()));
                   }}
                   className={`min-h-11 rounded-md px-3 py-2 text-sm font-medium capitalize ${viewMode === mode ? 'admin-calendar-btn-coral' : 'text-[var(--charcoal)] hover:bg-[var(--bg-secondary)]'}`}
                 >
@@ -791,7 +778,7 @@ function MonthView({
                   >
                     {ev.title}
                     {!ev.allDay && ev.startDate && (
-                      <span className="text-text-light ml-0.5">{ev.startDate.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>
+                      <span className="text-text-light ml-0.5">{churchTimeLabel(ev.startDate)}</span>
                     )}
                   </li>
                 ))}
@@ -875,7 +862,7 @@ function MonthCard({
   eventsByDate: Record<string, CalendarEvent[]>;
   onDayClick: (y: number, m: number, d: number) => void;
 }) {
-  const now = new Date();
+  const now = projectChurchTime(new Date());
   const todayY = now.getFullYear();
   const todayM = now.getMonth();
   const todayD = now.getDate();
@@ -969,8 +956,7 @@ function DayModal({
   const deleteThisOccurrenceOnly = async (ev: CalendarEvent) => {
     const parentId = firestoreDocIdForEvent(ev);
     if (!parentId) return;
-    const d = ev.startDate;
-    const key = toDateKey(d.getFullYear(), d.getMonth(), d.getDate());
+    const key = eventStartDay(ev);
     setDeletingId(`exc:${parentId}`);
     try {
       await updateDoc(doc(db, 'calendarEvents', parentId), {
@@ -1102,12 +1088,12 @@ function DayModal({
                           {ev.allDay
                             ? 'All day'
                             : ev.startDate
-                              ? ev.startDate.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+                              ? churchTimeLabel(ev.startDate)
                               : ''}
                           {ev.endDate && !ev.allDay && ev.endDate.getTime() !== ev.startDate.getTime() && (
                             <>
                               {' – '}
-                              {ev.endDate.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                              {churchTimeLabel(ev.endDate)}
                             </>
                           )}
                         </div>
@@ -1200,16 +1186,9 @@ function DayModal({
   );
 }
 
-function toDateInput(d: Date): string {
-  return d.toISOString().slice(0, 10);
-}
-
-/** Local calendar date for date inputs (avoids UTC shift from toISOString). */
+/** Date for a calendar cell. The grid uses local Date objects to hold civil dates. */
 function toDateInputLocal(d: Date): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-function toTimeInput(d: Date): string {
-  return d.toTimeString().slice(0, 5);
+  return toDateKey(d.getFullYear(), d.getMonth(), d.getDate());
 }
 
 function AddEventForm({
@@ -1236,28 +1215,29 @@ function AddEventForm({
     if (initialEvent) {
       const start = initialEvent.startDate;
       const end = initialEvent.endDate ?? start;
+      const startDay = eventStartDay(initialEvent);
       return {
         title: initialEvent.title,
         description: initialEvent.description ?? '',
         location: initialEvent.location ?? '',
         allDay: initialEvent.allDay ?? true,
         categoryId: initialEvent.categoryId ?? '',
-        startDate: toDateInput(start),
-        startTime: toTimeInput(start),
-        endDate: toDateInput(end),
-        endTime: toTimeInput(end),
+        startDate: startDay,
+        startTime: churchTime(start),
+        endDate: initialEvent.allDay ? eventLastDay(initialEvent) : churchDateKey(end.getTime()),
+        endTime: churchTime(end),
         recurrenceType: (initialEvent.recurrenceType ?? 'none') as RecurrenceType,
         recurrenceInterval: String(initialEvent.recurrenceInterval ?? 1),
-        recurrenceUntil: initialEvent.recurrenceUntil ? toDateInput(initialEvent.recurrenceUntil) : '',
+        recurrenceUntil: initialEvent.recurrenceUntil ? churchDateKey(initialEvent.recurrenceUntil.getTime()) : '',
         recurrenceByWeekday: Array.isArray(initialEvent.recurrenceByWeekday)
           ? initialEvent.recurrenceByWeekday.map(String)
-          : [String(start.getDay())],
+          : [String(weekdayForKey(startDay))],
         recurrenceMonthlyMode: (initialEvent.recurrenceMonthlyMode ?? 'sameDay') as RecurrenceMonthlyMode,
         recurrenceNthOccurrence: String(initialEvent.recurrenceNthOccurrence ?? 1),
         recurrenceWeekday: String(initialEvent.recurrenceWeekday ?? 3),
       };
     }
-    const d = toDateInput(initialDate);
+    const d = toDateInputLocal(initialDate);
     return {
       title: '',
       description: '',
@@ -1350,13 +1330,10 @@ function AddEventForm({
     setLoading(true);
     setError(null);
     try {
-      let start = form.allDay
-        ? new Date(form.startDate + 'T00:00:00')
-        : new Date(form.startDate + 'T' + form.startTime);
-      let end = form.allDay
-        ? new Date(form.endDate + 'T23:59:59')
-        : new Date(form.endDate + 'T' + form.endTime);
-
+      const startTime = form.allDay ? '00:00' : form.startTime;
+      const endTime = form.allDay ? '23:59:59' : form.endTime;
+      let startDay = form.startDate;
+      let endDay = form.endDate;
       const rt = (form.recurrenceType as RecurrenceType) ?? 'none';
       const interval = Math.max(1, Number(form.recurrenceInterval ?? '1') || 1);
       if (rt === 'monthly' && form.recurrenceMonthlyMode === 'nthWeekday') {
@@ -1370,28 +1347,22 @@ function AddEventForm({
           setLoading(false);
           return;
         }
-        const durMs = end.getTime() - start.getTime();
-        if (form.allDay) {
-          const ds = toDateInputLocal(dayDate);
-          start = new Date(ds + 'T00:00:00');
-          end = new Date(ds + 'T23:59:59');
-        } else {
-          const t0 = new Date(form.startDate + 'T' + form.startTime);
-          start = new Date(dayDate);
-          start.setHours(t0.getHours(), t0.getMinutes(), 0, 0);
-          end = new Date(start.getTime() + durMs);
-        }
+        const days = (dateForKey(endDay).getTime() - dateForKey(startDay).getTime()) / 86400000;
+        startDay = toDateInputLocal(dayDate);
+        endDay = shiftCalendarDay(startDay, days);
       }
 
-      if (end < start) {
-        setError('End must be after start');
+      const start = chicagoInstant(startDay, startTime);
+      const end = chicagoInstant(endDay, endTime);
+      if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end < start) {
+        setError('Choose valid Sioux Falls times with the end at or after the start.');
         setLoading(false);
         return;
       }
       const hasRecurrence = rt !== 'none';
       if (hasRecurrence && form.recurrenceUntil) {
-        const until = new Date(form.recurrenceUntil + 'T23:59:59');
-        if (until < start) {
+        const until = chicagoInstant(form.recurrenceUntil, '23:59:59');
+        if (!Number.isFinite(until.getTime()) || until < start) {
           setError('Repeat end date must be on or after the start date');
           setLoading(false);
           return;
@@ -1403,6 +1374,7 @@ function AddEventForm({
         description: form.description.trim() || null,
         location: form.location.trim() || null,
         allDay: form.allDay,
+        calendarTimeZone: CHURCH_TIME_ZONE,
         startDate: Timestamp.fromDate(start),
         endDate: Timestamp.fromDate(end),
         createdBy: userProfile?.uid ?? null,
@@ -1410,12 +1382,12 @@ function AddEventForm({
         recurrenceInterval: interval,
         hasRecurrence,
         recurrenceUntil: hasRecurrence && form.recurrenceUntil
-          ? Timestamp.fromDate(new Date(form.recurrenceUntil + 'T23:59:59'))
+          ? Timestamp.fromDate(chicagoInstant(form.recurrenceUntil, '23:59:59'))
           : null,
       };
       if (rt === 'weekly') {
         const by = (form.recurrenceByWeekday ?? []).map((x: string) => Number(x)).filter((n: number) => !Number.isNaN(n));
-        eventData.recurrenceByWeekday = by.length > 0 ? by : [start.getDay()];
+        eventData.recurrenceByWeekday = by.length > 0 ? by : [weekdayForKey(startDay)];
       } else {
         eventData.recurrenceByWeekday = null;
       }
@@ -1459,6 +1431,7 @@ function AddEventForm({
   return (
     <form onSubmit={handleSubmit} className="space-y-3">
       <RequiredFieldsNote />
+      <p className="text-sm text-text-light">Event times are in Sioux Falls local time.</p>
       {error && (
         <p className="text-sm text-error bg-error-bg rounded px-2 py-1">{error}</p>
       )}

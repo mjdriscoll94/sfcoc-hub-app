@@ -76,12 +76,17 @@ export type CalendarOccurrence = {
   allDay?: boolean;
 };
 
-export function occurrenceDays(event: CalendarOccurrence, range: DateRange): string[] {
+export function occurrenceDateSpan(event: Pick<CalendarOccurrence, 'startDate' | 'endDate' | 'dateKey' | 'endDateKey'>) {
   const first = event.dateKey ?? churchDateKey(event.startDate);
   // A timed event ending exactly at midnight belongs to the previous day.
   const last = event.endDateKey ?? (event.endDate !== undefined && event.endDate > event.startDate
     ? churchDateKey(event.endDate - 1)
     : first);
+  return { first, last };
+}
+
+export function occurrenceDays(event: CalendarOccurrence, range: DateRange): string[] {
+  const { first, last } = occurrenceDateSpan(event);
   const days: string[] = [];
   for (let day = first < range.from ? range.from : first; day <= last && day < range.to; day = shiftCalendarDay(day, 1)) {
     days.push(day);

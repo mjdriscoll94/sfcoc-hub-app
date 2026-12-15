@@ -4,6 +4,9 @@ const formatter = new Intl.DateTimeFormat('en-GB', {
   timeZone: CHURCH_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit',
   hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
 });
+const displayTime = new Intl.DateTimeFormat('en-US', {
+  timeZone: CHURCH_TIME_ZONE, hour: 'numeric', minute: '2-digit',
+});
 
 function parts(date: Date) {
   return Object.fromEntries(formatter.formatToParts(date).map(({ type, value }) => [type, value]));
@@ -12,6 +15,10 @@ function parts(date: Date) {
 export function churchTime(date: Date) {
   const p = parts(date);
   return p.hour + ':' + p.minute;
+}
+
+export function churchTimeLabel(date: Date) {
+  return displayTime.format(date);
 }
 
 export function chicagoInstant(day: string, time: string): Date {

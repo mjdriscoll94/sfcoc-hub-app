@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { chicagoInstant, churchTime, validCalendarDay } from './churchTime';
-import { expandEventToInstances } from './recurrence';
+import { chicagoInstant, churchTime, churchTimeLabel, validCalendarDay } from './churchTime';
+import { calendarEventFromFirestore, expandEventToInstances } from './recurrence';
 
 describe('church-local recurring events', () => {
   it('keeps a weekly event at the same Sioux Falls time across daylight saving', () => {
@@ -33,5 +33,17 @@ describe('church-local recurring events', () => {
     expect(validCalendarDay('2027-02-29')).toBe(false);
     expect(validCalendarDay('2028-02-29')).toBe(true);
     expect(chicagoInstant('2027-03-14', '02:30').getTime()).toBeNaN();
+  });
+
+  it('keeps legacy timed calendar records at the same hour when clocks fall back', () => {
+    const service = calendarEventFromFirestore('legacy', {
+      title: 'Evening service', startDate: '2026-10-26T00:00:00Z', endDate: '2026-10-26T01:00:00Z',
+      recurrenceType: 'weekly', recurrenceByWeekday: [0],
+    });
+    const events = expandEventToInstances(service, chicagoInstant('2026-10-25', '00:00'), chicagoInstant('2026-11-08', '23:59'));
+    expect(events.map(event => event.startDate.toISOString())).toEqual([
+      '2026-10-26T00:00:00.000Z', '2026-11-02T01:00:00.000Z', '2026-11-09T01:00:00.000Z',
+    ]);
+    expect(events.map(event => churchTimeLabel(event.startDate))).toEqual(['7:00 PM', '7:00 PM', '7:00 PM']);
   });
 });
