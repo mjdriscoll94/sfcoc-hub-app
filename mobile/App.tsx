@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react';
 import {
   ActivityIndicator, Alert, BackHandler, I18nManager, Image, KeyboardAvoidingView, Linking, Platform, Pressable,
-  RefreshControl, ScrollView, StatusBar, StyleSheet, Switch, Text, TextInput, View, useColorScheme,
+  RefreshControl, ScrollView, Share, StatusBar, StyleSheet, Switch, Text, TextInput, View, useColorScheme,
   type KeyboardTypeOptions, type ScrollViewInstance, type ViewInstance,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as WebBrowser from 'expo-web-browser';
 import Constants from 'expo-constants';
 import { Directory, File, Paths } from 'expo-file-system';
@@ -21,7 +22,7 @@ import { collection, doc, getDocFromServer, serverTimestamp, setDoc, type Firest
 import { DIRECTORY_URL } from '../src/lib/utils/directoryUrl';
 import { GIVING_URL } from '../src/lib/utils/givingUrl';
 import { announcementSpans, announcementText } from '../src/lib/utils/announcementText';
-import { CHURCH_COMMONS_PRIVACY_PATH } from '../src/lib/utils/churchCommonsPrivacy';
+import { CHURCH_COMMONS_PRIVACY_PATH, CHURCH_COMMONS_SUPPORT_EMAIL } from '../src/lib/utils/churchCommonsPrivacy';
 import { defaultEmailSubscriptions, readEmailSubscriptions } from '../src/lib/utils/emailPreferences';
 import { getSignInErrorMessage } from '../src/lib/auth/signInError';
 import { extractYouTubeVideoId, youtubeEmbedUrl } from '../src/lib/leadership/youtube';
@@ -106,10 +107,22 @@ function showLink(url: string, allowHttp = false) {
   void WebBrowser.openBrowserAsync(url).catch(() => Alert.alert('Couldn’t open the link', 'Please try again.'));
 }
 
-function openEmail(value: string) {
+function openEmail(value: string, subject?: string) {
   if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
-    void Linking.openURL('mailto:' + encodeURIComponent(value)).catch(() => Alert.alert('Couldn’t open email', value));
+    const query = subject ? '?subject=' + encodeURIComponent(subject) : '';
+    void Linking.openURL('mailto:' + encodeURIComponent(value) + query).catch(() => Alert.alert('Couldn’t open email', value));
   }
+}
+
+function shareApp() {
+  const title = 'The Church Commons';
+  const message = [
+    'The Church Commons is the member app for Sioux Falls Church of Christ.',
+    'iPhone: https://apps.apple.com/app/id6841685833',
+    'Android: https://play.google.com/store/apps/details?id=org.thechurchcommons.hub',
+  ].join('\n');
+  void Share.share({ title, message }, { subject: title })
+    .catch(() => Alert.alert('Couldn’t share the app', 'Please try again.'));
 }
 
 function openPhone(value: string) {
@@ -207,10 +220,8 @@ function SignIn({ colors, firebaseAuth, firestore, feedback }: {
           <Text style={[styles.label, { color: colors.text }]}>Email address</Text>
           <TextInput accessibilityLabel="Email address" value={email} onChangeText={setEmail} autoComplete="email" keyboardType="email-address" autoCapitalize="none" autoCorrect={false} style={fieldStyle} />
         </View>
-        {mode !== 'reset' && <View style={styles.field}>
-          <Text style={[styles.label, { color: colors.text }]}>Password</Text>
-          <TextInput accessibilityLabel="Password" value={password} onChangeText={setPassword} secureTextEntry autoComplete={mode === 'register' ? 'new-password' : 'current-password'} style={fieldStyle} />
-        </View>}
+        {mode !== 'reset' && <MemberField key={mode} label="Password" value={password} onChange={setPassword}
+          colors={colors} disabled={busy} secureTextEntry autoComplete={mode === 'register' ? 'new-password' : 'current-password'} />}
         {(message || (mode === 'signIn' && feedback)) ? <Message colors={colors}>{message || feedback}</Message> : null}
         <Button label={busy ? 'Please wait…' : mode === 'reset' ? 'Send reset link' : mode === 'register' ? 'Send request' : 'Sign in'} onPress={() => void submit()} colors={colors} primary disabled={busy} />
         {mode === 'signIn' ? <>
@@ -485,7 +496,7 @@ function PrayerCard({ prayer, user, reload, colors, administrator, notification,
 }
 
 type PrayerBoardView = 'active' | 'following' | 'mine';
-type PrayerBoardActions = { refresh: () => Promise<void>; returnToList: () => void };
+type PrayerBoardActions = { refresh: () => Promise<void>; returnToList: () => void; handleBack: () => boolean };
 const PRAYER_SUBMISSION_NOTICE_MS = 5000;
 
 function PrayerBoard({ user, colors, notification, administrator, scrollToUpdate, actionsRef }: {
@@ -513,7 +524,15 @@ function PrayerBoard({ user, colors, notification, administrator, scrollToUpdate
     setCompose(false);
     setFormError('');
   }, []);
-  useImperativeHandle(actionsRef, () => ({ refresh: result.reload, returnToList }), [result.reload, returnToList]);
+  useImperativeHandle(actionsRef, () => ({
+    refresh: result.reload,
+    returnToList,
+    handleBack: () => {
+      if (!compose) return false;
+      if (!saving) returnToList();
+      return true;
+    },
+  }), [compose, result.reload, returnToList, saving]);
 
   useEffect(() => {
     if (!submissionNotice) return;
@@ -1026,12 +1045,24 @@ function MemberField({ label, value, onChange, colors, disabled, keyboardType, s
   autoComplete?: 'current-password' | 'new-password';
   multiline?: boolean;
 }) {
+  const [passwordVisible, setPasswordVisible] = useState(false);
+  const visibilityLabel = `${passwordVisible ? 'Hide' : 'Show'} ${label.toLowerCase()}`;
+  const input = <TextInput accessibilityLabel={label} value={value} onChangeText={onChange} editable={!disabled}
+    keyboardType={keyboardType} autoCapitalize={keyboardType === 'email-address' || secureTextEntry ? 'none' : 'sentences'}
+    secureTextEntry={secureTextEntry && !passwordVisible} autoCorrect={secureTextEntry ? false : undefined}
+    autoComplete={autoComplete} multiline={multiline}
+    style={[styles.input, multiline && styles.multilineField, secureTextEntry && styles.passwordInput,
+      { color: colors.text, borderColor: colors.line, backgroundColor: colors.surface }]} />;
   return <View style={styles.field}>
     <Text style={[styles.label, { color: colors.text }]}>{label}</Text>
-    <TextInput accessibilityLabel={label} value={value} onChangeText={onChange} editable={!disabled}
-      keyboardType={keyboardType} autoCapitalize={keyboardType === 'email-address' || secureTextEntry ? 'none' : 'sentences'}
-      secureTextEntry={secureTextEntry} autoComplete={autoComplete} multiline={multiline}
-      style={[styles.input, multiline && styles.multilineField, { color: colors.text, borderColor: colors.line, backgroundColor: colors.surface }]} />
+    {secureTextEntry ? <View style={[styles.passwordField, { borderColor: colors.line, backgroundColor: colors.surface }]}>
+      {input}
+      <Pressable accessibilityRole="button" accessibilityLabel={visibilityLabel} accessibilityState={{ disabled }}
+        disabled={disabled} onPress={() => setPasswordVisible(visible => !visible)}
+        style={({ pressed }) => [styles.passwordToggle, pressed && styles.pressed]}>
+        <DecorativeIcon name={passwordVisible ? 'eye-off-outline' : 'eye-outline'} color={colors.accent} size={23} />
+      </Pressable>
+    </View> : input}
   </View>;
 }
 
@@ -1612,6 +1643,35 @@ function StaffReviewQueue({ queue, user, colors }: { queue: StaffQueue; user: Us
   </>;
 }
 
+const walkthrough = [
+  { tab: 'Home', title: 'Start with Home', detail: 'Read church announcements, see what’s coming up, and find this week’s bulletin and lesson notes.' },
+  { tab: 'Calendar', title: 'Find upcoming events', detail: 'Tap a date to see what’s scheduled. Choose 3 days, Week, Month, or Year to plan ahead.' },
+  { tab: 'Prayer Board', title: 'Support one another in prayer', detail: 'Share a prayer request or praise report. Follow a request if you’d like to receive updates.' },
+  { tab: 'Resources', title: 'Find church resources', detail: 'Open bulletins, lesson notes, sermons, and the podcast. Look in More for Life Groups, volunteer opportunities, and account settings.' },
+] as const;
+
+function MemberWalkthrough({ step, colors, onStep, onClose }: {
+  step: number; colors: Palette; onStep: (step: number) => void; onClose: () => void;
+}) {
+  const page = walkthrough[step];
+  const last = step === walkthrough.length - 1;
+  return <ScrollView contentContainerStyle={styles.walkthrough}>
+    <Button label="Skip walkthrough" onPress={onClose} colors={colors} />
+    <View style={[styles.walkthroughCard, { backgroundColor: colors.surface, borderColor: colors.line }]}>
+      <View style={[styles.walkthroughIcon, { backgroundColor: colors.accentSoft }]}>
+        <DecorativeIcon name={tabIcons[page.tab]} color={colors.accent} size={32} />
+      </View>
+      <Text style={[styles.label, { color: colors.secondary }]}>Getting started · {step + 1} of {walkthrough.length}</Text>
+      <View accessibilityLiveRegion="polite">
+        <Heading colors={colors}>{page.title}</Heading>
+        <Text style={[styles.body, styles.walkthroughDetail, { color: colors.secondary }]}>{page.detail}</Text>
+      </View>
+      <Button label={last ? 'Done' : 'Next'} colors={colors} primary onPress={last ? onClose : () => onStep(step + 1)} />
+      {step > 0 && <BackButton label="Previous walkthrough step" onPress={() => onStep(step - 1)} colors={colors} />}
+    </View>
+  </ScrollView>;
+}
+
 function MemberApp({ session, colors, onSignOut }: { session: Session; colors: Palette; onSignOut: () => void }) {
   const [tab, setTab] = useState<Tab>('Home');
   const pageScroll = useRef<ScrollViewInstance>(null);
@@ -1624,6 +1684,11 @@ function MemberApp({ session, colors, onSignOut }: { session: Session; colors: P
   const [calendarSelection, setCalendarSelection] = useState(initialCalendarSelection);
   const [alertsEnabled, setAlertsEnabled] = useState(false);
   const [updatingAlerts, setUpdatingAlerts] = useState(true);
+  const [walkthroughStep, setWalkthroughStep] = useState<number>();
+  const [walkthroughChecked, setWalkthroughChecked] = useState(false);
+  const openingNotification = useRef(false);
+  const offeredPhoneAlerts = useRef(false);
+  const confirmingExit = useRef(false);
   const [deletionRequested, setDeletionRequested] = useState(Boolean(session.profile.accountDeletionRequestedAt));
   const [requestingDeletion, setRequestingDeletion] = useState(false);
   const dashboard = useHubData<Dashboard>(session.user, '/api/member/dashboard?view=mobile');
@@ -1633,6 +1698,7 @@ function MemberApp({ session, colors, onSignOut }: { session: Session; colors: P
   const events = data?.events ?? [];
   const user = session.user;
   const pushResponse = Notifications.useLastNotificationResponse();
+  const walkthroughKey = `hub:member-walkthrough:${user.uid}`;
 
   function openTab(next: Tab) {
     if (next === tab && !section) {
@@ -1658,6 +1724,9 @@ function MemberApp({ session, colors, onSignOut }: { session: Session; colors: P
     if (!pushResponse) return;
     const alert = pushResponse.notification.request.content.data;
     if (typeof alert?.id !== 'string' || !/^[A-Za-z0-9]{20}$/.test(alert.id)) return;
+    if (alert.kind !== 'announcement' && alert.kind !== 'prayer-update') return;
+    openingNotification.current = true;
+    setWalkthroughStep(undefined);
     const alertId = alert.id;
     if (alert.kind === 'announcement') {
       setFocusedPrayer(undefined);
@@ -1672,6 +1741,21 @@ function MemberApp({ session, colors, onSignOut }: { session: Session; colors: P
     void Notifications.clearLastNotificationResponseAsync();
   }, [pushResponse]);
 
+  useEffect(() => {
+    let active = true;
+    void AsyncStorage.getItem(walkthroughKey).then(seen => {
+      if (active && !seen && !openingNotification.current) setWalkthroughStep(0);
+    }).catch(() => {}).finally(() => {
+      if (active) setWalkthroughChecked(true);
+    });
+    return () => { active = false; };
+  }, [walkthroughKey]);
+
+  const closeWalkthrough = useCallback(() => {
+    setWalkthroughStep(undefined);
+    void AsyncStorage.setItem(walkthroughKey, 'seen').catch(() => {});
+  }, [walkthroughKey]);
+
   const updatePhoneAlerts = useCallback(async (enabled: boolean) => {
     setUpdatingAlerts(true);
     try {
@@ -1684,10 +1768,13 @@ function MemberApp({ session, colors, onSignOut }: { session: Session; colors: P
     }
   }, [user]);
 
+  const walkthroughOpen = walkthroughStep !== undefined;
   useEffect(() => {
+    if (!walkthroughChecked || walkthroughOpen || offeredPhoneAlerts.current) return;
     let active = true;
     void shouldOfferPhoneAlerts(user).then(offer => {
       if (!active || !offer) return;
+      offeredPhoneAlerts.current = true;
       const choose = (enabled: boolean) => {
         void rememberPhoneAlertOffer(user).catch(() => {});
         if (enabled && active) void updatePhoneAlerts(true);
@@ -1698,7 +1785,7 @@ function MemberApp({ session, colors, onSignOut }: { session: Session; colors: P
       ], { cancelable: false });
     }).catch(() => {});
     return () => { active = false; };
-  }, [user, updatePhoneAlerts]);
+  }, [user, updatePhoneAlerts, walkthroughChecked, walkthroughOpen]);
 
   async function signOutMember() {
     try {
@@ -1741,13 +1828,35 @@ function MemberApp({ session, colors, onSignOut }: { session: Session; colors: P
   }, [section, selectLeadershipLesson, setSection]);
 
   useEffect(() => {
-    if (!section) return;
+    if (Platform.OS !== 'android') return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      backFromSection();
+      if (walkthroughStep !== undefined) {
+        if (walkthroughStep > 0) setWalkthroughStep(walkthroughStep - 1);
+        else closeWalkthrough();
+        return true;
+      }
+      if (section) {
+        backFromSection();
+        return true;
+      }
+      if (tab === 'Prayer Board' && prayerBoardActions.current?.handleBack()) return true;
+      if (tab !== 'Home') {
+        setTab('Home');
+        setFocusedPrayer(undefined);
+        return true;
+      }
+      if (!confirmingExit.current) {
+        confirmingExit.current = true;
+        const close = () => { confirmingExit.current = false; };
+        Alert.alert('Close The Church Commons?', 'You’ll stay signed in.', [
+          { text: 'Stay', style: 'cancel', onPress: close },
+          { text: 'Close app', onPress: () => { close(); BackHandler.exitApp(); } },
+        ], { cancelable: true, onDismiss: close });
+      }
       return true;
     });
     return () => subscription.remove();
-  }, [section, backFromSection]);
+  }, [section, backFromSection, tab, walkthroughStep, closeWalkthrough]);
 
   const resources: { label: string; icon: IconName; title?: string; url?: string }[] = [
     { label: 'Latest bulletin', icon: 'file-document-outline', title: data?.bulletin?.title, url: data?.bulletin?.fileUrl },
@@ -1774,6 +1883,9 @@ function MemberApp({ session, colors, onSignOut }: { session: Session; colors: P
       setRefreshingScreen(current => current === screen ? undefined : current);
     }
   }
+
+  if (walkthroughStep !== undefined) return <MemberWalkthrough step={walkthroughStep}
+    onStep={setWalkthroughStep} onClose={closeWalkthrough} colors={colors} />;
 
   return <>
     {section?.name === 'announcements' ? <AnnouncementScreen user={user} colors={colors} itemId={section.item}
@@ -1914,6 +2026,12 @@ function MemberApp({ session, colors, onSignOut }: { session: Session; colors: P
             : <Button label={requestingDeletion ? 'Sending request…' : 'Request account deletion'} colors={colors} disabled={requestingDeletion} onPress={requestAccountDeletion} />}
           <Button label="Sign out" colors={colors} onPress={() => void signOutMember()} />
         </Section>
+        <Section title="Help and sharing" colors={colors}>
+          <Row title="App walkthrough" colors={colors} action={() => setWalkthroughStep(0)} />
+          <Row title="Share app" colors={colors} action={shareApp} />
+          <Row title="Send app feedback" colors={colors}
+            action={() => openEmail(CHURCH_COMMONS_SUPPORT_EMAIL, 'The Church Commons app feedback')} />
+        </Section>
       </>}
       </>}
     </ScrollView>}
@@ -1997,6 +2115,13 @@ const styles = StyleSheet.create({
   field: { gap: 6, marginTop: 4 },
   label: { textAlign: 'left', fontSize: 16, fontWeight: '600' },
   input: { textAlign: 'left', minHeight: 52, fontSize: 17, borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 10 },
+  passwordField: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 12 },
+  passwordInput: { flex: 1, minWidth: 0, borderWidth: 0 },
+  passwordToggle: { width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
+  walkthrough: { width: '100%', maxWidth: 560, alignSelf: 'center', padding: 20, gap: 12 },
+  walkthroughCard: { borderWidth: 1, borderRadius: 18, padding: 20, gap: 16 },
+  walkthroughIcon: { width: 56, height: 56, alignItems: 'center', justifyContent: 'center', borderRadius: 16 },
+  walkthroughDetail: { marginTop: 10 },
   body: { textAlign: 'left', fontSize: 16, lineHeight: 23 },
   button: { minHeight: 48, minWidth: 48, maxWidth: '100%', borderRadius: 12, justifyContent: 'center', paddingVertical: 8 },
   backButton: { width: 48, height: 48, borderRadius: 12, alignSelf: 'flex-start', alignItems: 'center', justifyContent: 'center' },
