@@ -5,6 +5,7 @@ import { ArrowLeft, Download, ExternalLink } from 'lucide-react';
 import { LoadingCardList } from '@/components/LoadingSkeleton';
 import { useFamilyResources } from '@/hooks/useFamilyResources';
 import { groupFamilyResources } from '@/types/familyResources';
+import { PdfCover } from './PdfCover';
 
 export default function FamilyResourcesPage() {
   const { resources, loading, error, retry } = useFamilyResources();
@@ -31,9 +32,12 @@ export default function FamilyResourcesPage() {
             <ul className="grid gap-3">
               {category.resources.map(resource => (
                 <li key={resource.id} className="flex flex-col items-start gap-3 rounded-xl border border-border bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="min-w-0 break-words">
-                    <h3 className="font-bold text-charcoal">{resource.title}</h3>
-                    {resource.description && <p className="mt-1 text-text-light">{resource.description}</p>}
+                  <div className="flex min-w-0 items-center gap-4">
+                    {category.pdf && <PdfCover key={resource.url} url={resource.url} />}
+                    <div className="min-w-0 break-words">
+                      <h3 className="font-bold text-charcoal">{resource.title}</h3>
+                      {resource.description && <p className="mt-1 text-text-light">{resource.description}</p>}
+                    </div>
                   </div>
                   <a href={resource.url} target="_blank" rel="noopener noreferrer" download={category.pdf || undefined}
                     aria-label={`${category.action}: ${resource.title}`}
