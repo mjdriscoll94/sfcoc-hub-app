@@ -26,6 +26,7 @@ import { CHURCH_COMMONS_PRIVACY_PATH, CHURCH_COMMONS_SUPPORT_EMAIL } from '../sr
 import { defaultEmailSubscriptions, readEmailSubscriptions } from '../src/lib/utils/emailPreferences';
 import { getSignInErrorMessage } from '../src/lib/auth/signInError';
 import { extractYouTubeVideoId, youtubeEmbedUrl } from '../src/lib/leadership/youtube';
+import { groupFamilyResources, type FamilyResource } from '../src/types/familyResources';
 import type { LeadershipLesson } from '../src/types/leadership';
 import { getRoleCapabilities, type UserRole } from '../src/types/roles';
 import { auth, db, hubRequest, origin, type Dashboard, type Media, type Prayer, type PrayerUpdate, type Profile } from './hub';
@@ -625,7 +626,7 @@ const memberSections = {
 type MemberSection = keyof typeof memberSections;
 type MemberSectionSelection =
   | { name: 'announcements'; item?: string; fromList?: boolean }
-  | { name: MemberSection | 'settings' | 'giving' | 'leadership' | 'life-groups' | 'staff'; item?: string };
+  | { name: MemberSection | 'settings' | 'giving' | 'leadership' | 'family-resources' | 'life-groups' | 'staff'; item?: string };
 type MemberItem = {
   id: string;
   title: string;
@@ -1406,22 +1407,22 @@ function LessonVideo({ videoId, title, colors }: { videoId: string; title: strin
   </>;
 }
 
-function LessonResource({ lesson, colors }: { lesson: LeadershipLesson; colors: Palette }) {
+function PdfActions({ url, name, cacheKey, colors }: {
+  url: string; name: string; cacheKey: string; colors: Palette;
+}) {
   const [downloading, setDownloading] = useState(false);
   const [message, setMessage] = useState('');
-  const { pdfUrl, pdfFileName } = lesson;
-  if (!pdfUrl) return null;
-  const fileName = (pdfFileName.replace(/[^a-zA-Z0-9._ -]/g, '_').replace(/\.pdf$/i, '').slice(0, 120) || 'Lesson resource') + '.pdf';
+  const fileName = (name.replace(/[^a-zA-Z0-9._ -]/g, '_').replace(/\.pdf$/i, '').slice(0, 120) || 'Resource') + '.pdf';
 
   async function download() {
     setDownloading(true);
     setMessage('');
     try {
-      if (!pdfUrl.startsWith('https://') || !await Sharing.isAvailableAsync()) throw new Error('PDF sharing unavailable.');
-      const directory = new Directory(Paths.cache, 'leadership', encodeURIComponent(lesson.id));
+      if (!url.startsWith('https://') || !await Sharing.isAvailableAsync()) throw new Error('PDF sharing unavailable.');
+      const directory = new Directory(Paths.cache, 'resource-pdfs', encodeURIComponent(cacheKey));
       directory.create({ intermediates: true, idempotent: true });
-      const file = await File.downloadFileAsync(pdfUrl, new File(directory, fileName), { idempotent: true });
-      await Sharing.shareAsync(file.uri, { mimeType: 'application/pdf', UTI: 'com.adobe.pdf', dialogTitle: 'Save lesson PDF' });
+      const file = await File.downloadFileAsync(url, new File(directory, fileName), { idempotent: true });
+      await Sharing.shareAsync(file.uri, { mimeType: 'application/pdf', UTI: 'com.adobe.pdf', dialogTitle: 'Save PDF' });
     } catch {
       setMessage('We couldn’t download the PDF. You can still open it.');
     } finally {
@@ -1429,13 +1430,49 @@ function LessonResource({ lesson, colors }: { lesson: LeadershipLesson; colors: 
     }
   }
 
-  return <Section title="Lesson resource" colors={colors}>
-    <Row title={pdfFileName || 'Lesson PDF'} colors={colors} />
-    <Button label="Open PDF" colors={colors} onPress={() => showLink(pdfUrl)} />
-    <Button label={downloading ? 'Downloading PDF…' : 'Download PDF'} colors={colors} disabled={downloading}
-      onPress={() => void download()} />
+  return <>
+    <Button label={downloading ? 'Downloading PDF…' : 'Download PDF'} accessibilityLabel={`Download PDF: ${name}`}
+      colors={colors} disabled={downloading} onPress={() => void download()} />
+    <Button label="Open PDF" accessibilityLabel={`Open PDF: ${name}`} colors={colors} onPress={() => showLink(url)} />
     {message ? <Message colors={colors}>{message}</Message> : null}
+  </>;
+}
+
+function LessonResource({ lesson, colors }: { lesson: LeadershipLesson; colors: Palette }) {
+  if (!lesson.pdfUrl) return null;
+  return <Section title="Lesson resource" colors={colors}>
+    <Row title={lesson.pdfFileName || 'Lesson PDF'} colors={colors} />
+    <PdfActions url={lesson.pdfUrl} name={lesson.pdfFileName || 'Lesson PDF'} cacheKey={`leadership-${lesson.id}`} colors={colors} />
   </Section>;
+}
+
+function FamilyResources({ user, colors }: { user: User; colors: Palette }) {
+  const { data, loading, error, reload } = useHubData<{ items: FamilyResource[] }>(user, '/api/family-resources');
+
+  return <>
+    <Heading colors={colors}>Family Resources</Heading>
+    <Message colors={colors}>Find devotionals, songs, and other resources to use at home.</Message>
+    {loading ? <Message colors={colors}>Loading family resources…</Message> : error ? <>
+      <Message colors={colors}>We couldn’t load Family Resources.</Message>
+      <Button label="Try again" colors={colors} onPress={() => void reload()} />
+    </> : !data?.items.length ? (
+      <Message colors={colors}>Family resources will appear here when they’re available.</Message>
+    ) : groupFamilyResources(data.items).map(group => (
+      <Section key={group.id} title={group.label} colors={colors}>
+        {group.resources.map(resource => (
+          <View key={resource.id} style={{ paddingTop: 8, paddingBottom: 8 }}>
+            <Row title={resource.title} detail={resource.description || undefined} colors={colors} />
+            {group.pdf ? (
+              <PdfActions url={resource.url} name={resource.title} cacheKey={`family-${resource.id}`} colors={colors} />
+            ) : (
+              <Button label={group.action} accessibilityLabel={`${group.action}: ${resource.title}`} colors={colors}
+                onPress={() => showLink(resource.url)} />
+            )}
+          </View>
+        ))}
+      </Section>
+    ))}
+  </>;
 }
 
 function LeadershipCourse({ user, colors, lessonId, onSelect }: {
@@ -1898,6 +1935,7 @@ function MemberApp({ session, colors, onSignOut }: { session: Session; colors: P
         {section.name !== 'staff' && !(section.name in memberSections) && sectionBack}
         {section.name === 'leadership' ? <LeadershipCourse user={session.user} colors={colors}
           lessonId={section.item} onSelect={selectLeadershipLesson} /> :
+          section.name === 'family-resources' ? <FamilyResources user={session.user} colors={colors} /> :
           section.name === 'staff' ? caps.canAccessManageChurch
             ? <StaffHome user={user} colors={colors} caps={caps} item={section.item} back={backFromSection}
               onContentChanged={retryDashboard} open={item => setSection({ name: 'staff', item })} />
@@ -2000,6 +2038,8 @@ function MemberApp({ session, colors, onSignOut }: { session: Session; colors: P
         {tab === 'Resources' && <Section title="Resource library" colors={colors}>
           <Row title="Bulletins" colors={colors} action={() => setSection({ name: 'bulletins' })} />
           <Row title="Lesson notes" colors={colors} action={() => setSection({ name: 'lesson-notes' })} />
+          <Row title="Family Resources" detail="Devotionals, songbooks, podcasts, and videos" colors={colors}
+            action={() => setSection({ name: 'family-resources' })} />
           {caps.canAccessLeadershipDevelopment && <Row title="Leadership Development" colors={colors} action={() => setSection({ name: 'leadership' })} />}
           {media.data?.podcastShowUrl && <Row title="Podcast on Spotify" colors={colors} action={() => showLink(media.data!.podcastShowUrl)} />}
           <Row title="Sermons" colors={colors} action={() => setSection({ name: 'sermons' })} />

@@ -156,7 +156,9 @@ export default function Navigation() {
     { href: '/volunteer', label: 'Volunteer Opportunities', icon: HandHeart },
     { href: '/service-roles', label: 'Service Roles', icon: ClipboardCheck },
   ];
+  const familyResources: NavLink = { href: '/resources/family-resources', label: 'Family Resources', icon: UsersRound };
   const churchResources: NavLink[] = [
+    familyResources,
     { href: '/sermons', label: 'Sermons', icon: PlayCircle },
     ...(canAccessLeadershipDevelopment ? [{ href: '/resources/leadership-development', label: 'Leadership Development', icon: GraduationCap }] : []),
     { href: '/give', label: 'Giving', icon: Gift },
@@ -237,6 +239,7 @@ export default function Navigation() {
                   <div className="absolute right-0 top-full mt-2 w-64 rounded-xl border border-border bg-white p-2 shadow-lg">
                     <MemberLink item={{ href: '/resources/bulletin', label: 'Bulletins', icon: Files }} compact />
                     <MemberLink item={{ href: '/resources/lesson-notes', label: 'Lesson Notes', icon: BookOpen }} compact />
+                    <MemberLink item={familyResources} compact />
                     <MemberLink item={{ href: '/sermons', label: 'Sermons', icon: PlayCircle }} compact />
                     <button
                       type="button"
@@ -362,6 +365,7 @@ export default function Navigation() {
                 <MemberLink item={{ href: '/', label: 'Home', icon: Home }} onClick={closeMore} compact />
                 <MemberLink item={{ href: '/resources/bulletin', label: 'Bulletins', icon: Files }} onClick={closeMore} compact />
                 <MemberLink item={{ href: '/resources/lesson-notes', label: 'Lesson Notes', icon: BookOpen }} onClick={closeMore} compact />
+                <MemberLink item={familyResources} onClick={closeMore} compact />
                 <MemberLink item={{ href: '/sermons', label: 'Sermons', icon: PlayCircle }} onClick={closeMore} compact />
                 <button
                   type="button"

@@ -176,11 +176,11 @@ export const uploadLifeGroupResource = async (file: File): Promise<string> => {
   }
 };
 
-export const uploadLeadershipResource = async (file: File): Promise<string> => {
+async function uploadResourcePdf(file: File, folder: string): Promise<string> {
   const formData = new FormData();
   formData.append('file', file);
   formData.append('upload_preset', process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET || '');
-  formData.append('folder', 'leadership-development');
+  formData.append('folder', folder);
   formData.append('resource_type', 'raw');
 
   const response = await fetch(
@@ -194,4 +194,7 @@ export const uploadLeadershipResource = async (file: File): Promise<string> => {
   const data = await response.json() as { secure_url?: string };
   if (!data.secure_url) throw new Error('The PDF upload did not return a file URL.');
   return data.secure_url;
-};
+}
+
+export const uploadLeadershipResource = (file: File) => uploadResourcePdf(file, 'leadership-development');
+export const uploadFamilyResourcePdf = (file: File) => uploadResourcePdf(file, 'family-resources');

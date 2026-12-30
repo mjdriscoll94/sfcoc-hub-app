@@ -163,3 +163,14 @@ and Google Play beta uploads are separate from a production Hub deployment.
   per-announcement delivery, and live suppression. Verify an unchanged
   assignment preserves its link and confirmation status. Deploy the new
   Firestore rules and web server as part of this change.
+
+### Family Resources rollout
+
+- [ ] **Website and API** — Deploy the shared Family Resources API and update
+  the production Firestore rules. Manage entries in Manage Church → Content →
+  Family Resources. Confirm that a published item appears on the signed-out
+  website and that a regular member cannot modify the library.
+- [ ] **iPhone and Android** — After deploying the API to the Hub used by the
+  builds, verify Resources → Family Resources on both devices. Open a podcast
+  and a video link, download a PDF, then confirm a website edit and removal
+  appear in both apps.

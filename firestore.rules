@@ -61,6 +61,11 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Family Resources are listed by the public API and managed by administrators through the server.
+    match /familyResources/{document=**} {
+      allow read, write: if false;
+    }
+
     // Prayer Board records are served only through authenticated server APIs so
     // confidential requests, authorship, follows, updates, and exports can be enforced.
     match /prayerPraise/{document=**} {
@@ -76,6 +81,7 @@ service cloud.firestore {
     match /{topLevelCollection}/{document=**} {
       allow read, write: if topLevelCollection != 'users'
         && topLevelCollection != 'leadershipLessons'
+        && topLevelCollection != 'familyResources'
         && topLevelCollection != 'prayerPraise'
         && topLevelCollection != 'mobilePushDevices'
         && topLevelCollection != 'mobileBroadcasts'

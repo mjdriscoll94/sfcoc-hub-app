@@ -61,6 +61,7 @@ const BREADCRUMB_LABELS: Record<string, string> = {
   '/admin/attendance/contact': 'Attendance follow-up',
   '/admin/bulletin': 'Bulletins',
   '/admin/lesson-notes': 'Lesson Notes',
+  '/admin/family-resources': 'Family Resources',
   '/admin/leadership-development': 'Leadership Development',
   '/admin/settings': 'Settings',
 };
@@ -170,6 +171,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       links: isAdmin ? [
         { href: '/admin/bulletin', label: 'Bulletins', icon: FileText },
         { href: '/admin/lesson-notes', label: 'Lesson Notes', icon: Upload },
+        { href: '/admin/family-resources', label: 'Family Resources', icon: UsersRound },
         { href: '/admin/leadership-development', label: 'Leadership Development', icon: GraduationCap },
       ] : [],
     },
