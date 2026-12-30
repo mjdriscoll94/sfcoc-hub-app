@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { ArrowRight, Download, ExternalLink, FileText, GraduationCap, Headphones, Search } from 'lucide-react';
+import { ArrowRight, Download, ExternalLink, FileText, GraduationCap, Headphones, Search, UsersRound } from 'lucide-react';
 import { useBulletins, type Bulletin } from '@/hooks/useBulletins';
 import { useLessonNotes, type LessonNote } from '@/hooks/useLessonNotes';
 import { LoadingCardList } from '@/components/LoadingSkeleton';
@@ -93,6 +93,18 @@ export default function ResourcesPage() {
           <h1 className="mt-1 text-3xl font-bold text-charcoal sm:text-4xl">Resources</h1>
           <p className="mt-3 max-w-2xl text-lg text-text-light">Find the weekly bulletin, lesson notes, podcast, and member development resources.</p>
         </header>
+
+        <Link
+          href="/resources/family-resources"
+          className="group mt-6 flex items-center gap-4 rounded-2xl border border-border bg-white p-5 shadow-sm hover:border-coral-dark focus-visible:outline focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-primary sm:p-6"
+        >
+          <span className="shrink-0 rounded-xl bg-coral/15 p-3 text-coral-dark"><UsersRound aria-hidden="true" className="h-6 w-6" /></span>
+          <span className="min-w-0 flex-1">
+            <strong className="block text-xl text-charcoal">Family Resources</strong>
+            <span className="mt-1 block text-text-light">Devotionals, songbooks, podcasts, and videos for home.</span>
+          </span>
+          <ArrowRight aria-hidden="true" className="h-5 w-5 shrink-0 text-coral-dark" />
+        </Link>
 
         {canAccessLeadership ? (
           <Link

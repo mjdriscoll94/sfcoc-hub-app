@@ -8,6 +8,7 @@ export default defineConfig({
       'src/lib/mcp/**/*.test.ts',
       'src/lib/lifeGroups/**/*.test.ts',
       'src/lib/leadership/**/*.test.ts',
+      'src/lib/familyResources/**/*.test.ts',
       'src/lib/prayer/**/*.test.ts',
       'src/lib/dashboard/**/*.test.ts',
       'src/lib/calendar/**/*.test.ts',
