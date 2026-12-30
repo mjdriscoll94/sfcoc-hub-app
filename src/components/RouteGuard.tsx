@@ -19,6 +19,12 @@ const protectedPaths = [
 
 const adminPaths = ['/admin'];
 const leadershipPaths = ['/resources/leadership-development'];
+const publicPaths = [
+  '/resources',
+  '/resources/family-resources',
+  CHURCH_COMMONS_PRIVACY_PATH,
+  CHURCH_COMMONS_ACCOUNT_DELETION_PATH,
+];
 
 export default function RouteGuard({ children }: { children: React.ReactNode }) {
   const { user, userProfile, loading } = useAuth();
@@ -47,7 +53,7 @@ export default function RouteGuard({ children }: { children: React.ReactNode }) 
     }
   }, [loading, user, userProfile, pathname, router, canAccessAdmin, canAccessLeadership]);
 
-  if (pathname === CHURCH_COMMONS_PRIVACY_PATH || pathname === CHURCH_COMMONS_ACCOUNT_DELETION_PATH) {
+  if (publicPaths.includes(pathname)) {
     return <>{children}</>;
   }
 
